@@ -34,15 +34,17 @@ def android_tools(build: Path) -> dict[str, str]:
     return tools
 
 
-def lena_cmdline(source: str, development: bool) -> str:
+def lena_cmdline(source: str, *, development: bool = False) -> str:
     fields = source.split()
     if "androidboot.hardware=qcom" not in fields:
         raise ValueError("Unexpected Nura hardware argument")
     fields[fields.index("androidboot.hardware=qcom")] = "androidboot.hardware=pdx213"
     fields += ["androidboot.bootdevice=1d84000.ufshc", "androidboot.fstab_suffix=pdx213"]
+    # Development adds a USB login in userspace. Keep Nura's Plymouth startup.
+    if "quiet" not in fields or "splash" not in fields:
+        raise ValueError("Missing Nura quiet splash arguments")
     if development:
-        fields = [field for field in fields if field not in ("quiet", "splash")]
-        fields += ["panic=0", "loglevel=7"]
+        fields.append("plymouth.debug=stream:/run/pdx213-plymouth.log")
     return " ".join(fields)
 
 
@@ -90,7 +92,8 @@ def pack_images(folder: Path, tools: dict[str, str], payload: BootPayload, userd
         tools["mkbootimg"], "--header_version", "0", "--pagesize", str(PAGE),
         "--kernel", "Image.gz-dtb", "--ramdisk", "initramfs", "--base", "0",
         "--kernel_offset", "0x8000", "--ramdisk_offset", "0x02000000",
-        "--tags_offset", "0x01e00000", "--cmdline", lena_cmdline(payload.cmdline, development),
+        "--tags_offset", "0x01e00000",
+        "--cmdline", lena_cmdline(payload.cmdline, development=development),
         "-o", "boot.img",
     ], cwd=folder, check=True)
     subprocess.run([tools["mkdtboimg"], "create", "dtbo.img", "--page_size=2048", "board.dtbo"],

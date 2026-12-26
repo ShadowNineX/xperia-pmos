@@ -13,7 +13,12 @@ import zipfile
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGES = REPO / "device/testing"
-PACKAGE_NAMES = ("device-sony-pdx213", "firmware-sony-pdx213", "linux-sony-pdx213")
+PACKAGE_NAMES = (
+    "device-sony-pdx213",
+    "firmware-sony-pdx213",
+    "hexagonrpcd-sony-pdx213",
+    "linux-sony-pdx213",
+)
 MODEM_PACKAGE = REPO / "modem/ta-service-pdx213"
 IMAGE = "SW_binaries_for_Xperia_Android_13_4.19_v4a_lena.img"
 ZIP_SHA256 = "870e5ce0e3e8ca1d254d53c3a579b070f37647021729121f7479d5f0951e4529"

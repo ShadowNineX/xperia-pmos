@@ -7,7 +7,7 @@ $deadline = (Get-Date).AddSeconds($WaitSeconds)
 Write-Host 'Waiting for the USB serial console...'
 do {
     $ports = @(Get-CimInstance -ClassName Win32_SerialPort | Where-Object {
-        $_.PNPDeviceID -like 'USB\VID_1D6B&PID_0104&MI_00*'
+        $_.PNPDeviceID -eq 'USB\VID_1D6B&PID_0104\pdx213-dev'
     })
     if ($ports.Count -gt 1) { throw 'More than one Linux USB serial gadget is connected.' }
     if ($ports.Count -eq 1) { break }

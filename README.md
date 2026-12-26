@@ -1,41 +1,56 @@
 # Nura for the Sony Xperia 10 III
 
-> **Experimental.** The unlocked XQ-BT52 on baseband `62.2.A.0.533` boots Linux 7.4 from slot A, mounts internal storage and starts systemd. The initial development build restarted during startup. Check the current hardware results below before flashing. Keep another phone for calls.
+> **Experimental.** The unlocked XQ-BT52 on baseband `62.2.A.0.533` boots Phosh from slot A. A modem watchdog fault with no SIM installed has been followed by unexpected restarts. Keep another phone for calls.
 
 Build a [Nura v26.12](https://nura.eco/blog/2026/12/18/v26.12-release/) Phosh image for the **XQ-BT52** (`sony-pdx213`, Snapdragon 690 / SM6350). This is an independent port.
 
-The kernel package builds [Linux 7.4](https://www.kernel.org/) with selected Xperia drivers and board files from the [SM6350 tree](https://github.com/sm6350-mainline/linux/tree/v7.3.0-sm6350). Nura still uses the names `pmbootstrap`, `pmaports` and `postmarketos-base`. The three packages live in [device/testing](device/testing) to match Nura's [device categories](https://docs.nura.eco/pmaports/main/packaging/device-categorization.html). `testing` describes the port's support level. The build uses the stable release channel. This port requires manual kernel flashes and hasn't qualified for `community`.
+The kernel package builds [Linux 7.4](https://www.kernel.org/) with selected Xperia drivers and board files from the [SM6350 tree](https://github.com/sm6350-mainline/linux/tree/v7.3.0-sm6350). Nura still uses the names `pmbootstrap`, `pmaports` and `postmarketos-base`. The device, firmware, kernel and sensor packages live in [device/testing](device/testing) to match Nura's [device categories](https://docs.nura.eco/pmaports/main/packaging/device-categorization.html). `testing` describes the port's support level. The build uses the stable release channel. This port requires manual kernel flashes and hasn't qualified for `community`.
 
 ## Hardware checklist
 
-A check mark requires a test on the current image. Earlier results help identify regressions. A successful build alone leaves the hardware box open.
+Checks describe tests on a real XQ-BT52 using the development image with AW882xx. An open box means a known issue or a test still needed. The standard image omits the amplifier and development console.
 
 | Checked | Feature | Evidence or open test |
 | --- | --- | --- |
 | [x] | Fastboot | Unlocked XQ-BT52 detected over USB. |
 | [x] | Fastboot transfers | Verified writes to userdata and the slot A boot set. |
 | [x] | Linux startup | A signed Lena boot set passed the Sony warning. The phone journal records Linux 7.4 and systemd. |
-| [ ] | Stable boot | Verify at least five minutes of uptime and a second clean start. |
-| [ ] | Phosh | Check lock screen, unlock, app launch and a second boot. |
-| [ ] | Display and GPU | Panel and freedreno previously worked. Check brightness and hardware rendering. |
-| [ ] | Touch | In-tree S6SY761 driver. Test edges, wake and multi-touch. |
-| [x] | Internal UFS | Linux mounted the correct ext4 userdata UUID read-write on the phone. Automatic growth to full capacity still needs attention. |
+| [ ] | Stability | A modem `uim_2` watchdog failure preceded reboots after 7–10 minutes without a SIM. |
+| [x] | Phosh | Lock screen, unlock and Settings tested. |
+| [ ] | Nura boot logo | Plymouth detected the display but the logo was missing. Check the display handoff on a cold boot. |
+| [x] | Display and GPU | 1080×2520. Phoc logged Freedreno FD619, OpenGL ES 3.2 and Mesa 26.3.2. GPU execution counters increased. |
+| [ ] | Hardware video decoding | Test separately from desktop rendering. |
+| [x] | Touch and feedback | S6SY761 touch, unlock, typing and stronger key vibration confirmed. |
+| [ ] | Side button | App picker tested with emulation. Verify an actual button press launches the chosen app. |
+| [x] | Internal UFS | The ext4 root mounted read-write and grew to 101.1 GiB. |
 | [ ] | microSD | Test mount, read and eject. |
-| [ ] | Battery and charging | PM7250B charger and gauge included. Check temperature and charge trend. |
-| [ ] | USB serial | Development image only. Check the authenticated prompt after the early USB network device disappears. |
+| [x] | Battery display | Charging state and percentage agreed with UPower in Settings. Capacity is a voltage estimate. |
+| [ ] | Battery accuracy | Verify discharge, temperature accuracy and full-charge behavior over a cycle. |
+| [x] | USB serial | Authenticated login with the Windows USB serial driver on the development image. |
 | [ ] | USB networking | Test Nura's regular USB profile separately. |
-| [ ] | Wi-Fi | WCN3990 previously connected. Test DHCP, DNS and reconnect after sleep. |
+| [x] | Wi-Fi | Connected in Phosh. Reconnect after sleep still needs testing. |
 | [ ] | Bluetooth | Controller previously appeared. Verify pairing and playback. |
-| [ ] | Modem stability | The ARM64 Sony TA service is packaged. Check for watchdog restarts over five minutes. |
-| [ ] | SIM and mobile data | Previous UIM selection timed out. Check detection, registration and data separately. |
-| [ ] | SMS and calls | Untested. Include two-way call audio when testing with consent. |
-| [ ] | Headphones and earpiece | WCD937x and ALSA UCM routes added. Test jack switching at low volume. |
+| [x] | Modem detection | ModemManager saw the modem, reported the empty tray and exposed location capabilities. |
+| [ ] | SIM, data and SMS | No SIM available. Registration and network service untested. |
+| [x] | Call-mode switching | Local CallAudio mode selected the mono receiver and Mic1, then returned to the bottom speaker. |
+| [ ] | Mobile calls | No two-way modem voice test. The kernel still needs a working voice path. |
+| [ ] | Headphones and earpiece | Retest jack detection and receiver clarity at low volume. A previous earpiece test produced a pop. |
 | [ ] | Built-in and headset mics | Verify both captures and microphone selection. |
 | [x] | Amplifier identification | Sony's recovery kernel detected AW882xx at 0x34 on the test phone. The 0x35 probe failed. |
-| [ ] | Loudspeaker | Test AW882xx playback at low volume. FS1958 is unsupported. |
-| [ ] | Sensors | Verify vendor DSP files, accelerometer and proximity readings. |
+| [x] | Mono loudspeaker | Bottom speaker heard on AW882xx. FS1958 remains unsupported. |
+| [ ] | Enhanced Sound | Both playback devices ran simultaneously. Verify audible separation, swap and dual mono. |
+| [x] | Rotation and light | Confirmed portrait and landscape after axis correction. Live lux and proximity readings returned. |
+| [ ] | Compass and GPS | Magnetometer and compass returned values. Heading accuracy and a satellite fix are unverified. |
+| [ ] | NFC | NXP controller enumerated as `nfc0` and powered on and off. A real tag still needs testing. |
 | [ ] | Cameras | No working camera pipeline confirmed. |
 | [ ] | Suspend and wake | Test display, network, charge and touch after wake. |
+
+## Xperia controls
+
+- Open **Side Button** and choose an app. Press the lower right button while unlocked. Choose **Unassigned** to remove the shortcut. Other custom shortcuts stay in place.
+- On the AW882xx build, select the phone loudspeaker in **Settings → Sound**, then open **Enhanced Sound**. Start at low volume with the phone away from your ear. **Stereo** sends left to the earpiece and right to the bottom speaker. **Reversed stereo** swaps those channels. **Dual mono** sends the average of both channels to each output. **Bottom speaker** returns to the normal mono output.
+- The **Voice Call** profile excludes paired playback. Nura's call service prefers a connected wired headset or the earpiece for calls and selects the normal media profile afterwards. Select Enhanced Sound again after a call if needed.
+- Toggle rotation lock in Phosh quick settings. For light and proximity checks, use `monitor-sensor --light --accel --proximity` on the phone.
 
 ## Build from a clone
 
@@ -102,9 +117,9 @@ The USB console is independent of Wi-Fi, DHCP and the graphical session. It cann
 
 ## Verify and maintain
 
-Run `python3 -m unittest discover -s tests -v` in Linux. The two optional ALSA tests need `alsa-utils` and recent `alsa-ucm-conf` files. They use a virtual card and cannot prove that the phone makes sound.
+Run `python3 -m unittest discover -s tests -v` in Linux. The optional ALSA tests need `alsa-utils` and recent `alsa-ucm-conf` files. They use a virtual card and cannot prove that the phone makes sound.
 
-After a development image boots, check `uname -r`, `systemctl --failed`, `cat /proc/asound/cards`, `alsaucm listcards` and `wpctl status`. Test audio at low volume. Watch for modem restarts for five minutes before checking SIM registration. A running Wi-Fi connection alone doesn't prove the modem is stable.
+After unlocking Phosh, check `pdx213-check`, `systemctl --failed` and `pactl list short sinks`. The greeter can own the sound card until unlock. Test audio at low volume. Watch for modem restarts for at least 15 minutes before checking SIM registration. A Wi-Fi connection alone cannot establish modem stability.
 
 Kernel updates currently require a matched boot image. Do not mix builds or reflash userdata to perform a routine upgrade. AI agents working on the repo should read [docs/ai/README.md](docs/ai/README.md).
 

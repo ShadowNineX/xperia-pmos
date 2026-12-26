@@ -117,19 +117,22 @@ class ImageTests(TemporaryFiles):
         with self.assertRaises(ValueError):
             check_images.check_boot(self.boot, self.root_id)
 
-    def test_lena_addresses_and_development_flags(self):
+    def test_lena_addresses_and_nura_splash(self):
         source = "quiet splash androidboot.hardware=qcom pmos.root_uuid=" + str(self.root_id)
-        release = pack.lena_cmdline(source, False)
-        self.assertIn("androidboot.hardware=pdx213", release)
-        self.assertIn("androidboot.bootdevice=1d84000.ufshc", release)
-        self.assertNotIn("panic=", release)
-        self.assertNotIn("loglevel=", release)
-        development = pack.lena_cmdline(source, True)
-        self.assertNotIn("quiet", development)
-        self.assertNotIn("splash", development)
-        self.assertIn("panic=0", development)
-        self.assertIn("loglevel=7", development)
-        self.assertIn(str(self.root_id), development)
+        command = pack.lena_cmdline(source)
+        self.assertIn("androidboot.hardware=pdx213", command)
+        self.assertIn("androidboot.bootdevice=1d84000.ufshc", command)
+        self.assertNotIn("panic=", command)
+        self.assertNotIn("loglevel=", command)
+        self.assertIn("quiet", command.split())
+        self.assertIn("splash", command.split())
+        self.assertNotIn("plymouth.debug", command)
+        development = pack.lena_cmdline(source, development=True)
+        self.assertIn("plymouth.debug=stream:/run/pdx213-plymouth.log", development.split())
+        self.assertIn(str(self.root_id), command)
+        for flag in ("quiet", "splash"):
+            with self.assertRaisesRegex(ValueError, "splash"):
+                pack.lena_cmdline(source.replace(flag, ""))
         with self.assertRaisesRegex(ValueError, "address"):
             check_images.check_boot(self.boot, self.root_id, lena=True)
         struct.pack_into("<I", self.header, 20, 0x02000000)
@@ -243,6 +246,35 @@ Flags: 0
 
 
 class FirmwareTests(TemporaryFiles):
+    def test_sensor_setup(self):
+        helper = prepare.PACKAGES / "device-sony-pdx213/pdx213-sensors.sh"
+        base = self.work / "loader"
+        dest = self.work / "view"
+        soc = self.work / "soc"
+        soc.mkdir()
+        (soc / "revision").write_text("1.0")
+        (soc / "soc_id").write_text("434")
+        registry = base / "sensors/registry"
+        registry.mkdir(parents=True)
+        original = "property=android\nfile=stage_id=/sys/devices/platform/HardwareInfo/stage_id\n"
+        config = base / "sensors/sns_reg.conf"
+        config.write_text(original)
+        orientation = registry / "bmi26x_0_platform.orient"
+        command = ["sh", helper, base, dest, soc]
+        for axes, stage in (("+y -x +z", "PP"), ("+x +y +z", "unknown")):
+            orientation.write_text(axes)
+            subprocess.run(command, check=True)
+            self.assertEqual((dest / "socinfo/stage_id").read_text().strip(), stage)
+            self.assertEqual((dest / "socinfo/soc_id").read_text(), "434")
+            self.assertTrue((dest / "sensors/registry").samefile(registry))
+            self.assertEqual((dest / "sensors/sns_reg.conf").read_text(),
+                             "file=stage_id=/sys/devices/soc0/stage_id\n")
+            self.assertEqual(config.read_text(), original)
+            self.assertEqual(orientation.read_text(), axes)
+        orientation.write_text("invalid")
+        result = subprocess.run(command, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_invalid_archive(self):
         archive = self.work / "wrong.zip"
         archive.write_bytes(b"not Sony firmware")

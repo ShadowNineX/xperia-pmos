@@ -89,7 +89,8 @@ if [[ ${PDX213_PREPARE_ONLY:-0} == 1 ]]; then
 fi
 
 pmb kconfig check --categories community linux-sony-pdx213
-pmb build --lax firmware-sony-pdx213 linux-sony-pdx213 ta-service-pdx213 device-sony-pdx213
+pmb build --lax firmware-sony-pdx213 linux-sony-pdx213 ta-service-pdx213 \
+    hexagonrpcd-sony-pdx213 device-sony-pdx213
 pmb install --single-partition --filesystem ext4 --no-sparse "${install_options[@]}"
 pmb export --no-install "$build/export"
 python3 "$scripts/check_images.py" --profile "$profile" \

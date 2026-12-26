@@ -3,7 +3,7 @@ maintainer="terrace <terraceonhigh@gmail.com>"
 _flavor="sony-pdx213"
 pkgname=linux-$_flavor
 pkgver=7.4
-pkgrel=2
+pkgrel=8
 pkgdesc="Linux for the Sony Xperia 10 III"
 arch="aarch64"
 url="https://kernel.org"
@@ -23,6 +23,11 @@ source="
 	0001-arm64-dts-qcom-sm6350-sony-pdx213-enable-UFS.patch
 	0002-wcd937x-channel-map.patch
 	0003-sm6350-platform.patch
+	0004-pm7250b-vibrator.patch
+	0005-wcd937x-mode-indices.patch
+	0006-pm7250b-battery-status.patch
+	0007-pdx213-cpu-model.patch
+	pdx213-input.dtsi
 	pdx213-audio.dtsi
 	pdx213-aw882xx.dtsi
 "
@@ -41,13 +46,15 @@ prepare() {
 	default_prepare
 
 	cp "$srcdir"/pdx213-*.dtsi "$dts/"
-	printf '\n#include "pdx213-audio.dtsi"\n' >> "$dts/$_board.dts"
+	printf '\n#include "pdx213-input.dtsi"\n#include "pdx213-audio.dtsi"\n' >> "$dts/$_board.dts"
 	printf '#include "%s.dts"\n#include "pdx213-aw882xx.dtsi"\n' "$_board" > "$dts/$_board-aw882xx.dts"
 	printf '\ndtb-$(CONFIG_ARCH_QCOM) += %s-aw882xx.dtb\n' "$_board" >> "$dts/Makefile"
 
 	cp "$srcdir/$_config" .config
 	make ARCH=arm64 LLVM=1 olddefconfig
 	grep -qx 'CONFIG_ANDROID_BINDER_IPC_RUST=y' .config
+	grep -qx 'CONFIG_INPUT_PM8XXX_VIBRATOR=y' .config
+	grep -qx 'CONFIG_NFC_NXP_NCI_I2C=m' .config
 }
 
 build() {
@@ -69,10 +76,15 @@ package() {
 sha512sums="
 e6fd1cdff0375b1f35ebf37804619176f9160dddaf0f971f43ce549532bdb8eceb0f6df58cd9f6ae63f63d887b53c550220d21af5fdc33416a26becf87c9cfb1  linux-7.4.tar.xz
 4964390c5bb3304ffe957f439c6fc0507597dcca6868ebc7039a481fad479d8fa1f2f13eeb98bb65e70901ea53b7f5979381b53e74433326ae60cb5542b58572  linux-v7.3.0-sm6350.tar.gz
-eff3d0b0e46ef027c360cfe9dd17146dfe20252346618f4900b71e607d6a7b10058e6832f751769d47763a50981074dee36c59884aab3a858f9bfc76a09b8e75  config-sony-pdx213.aarch64
+2514a0942077f37f22e23dede4e878d3d95200c562efbb9699aa299651f463ea4f9a77ecd70ba087671c6765718cf2e79b590d4ddd3a42aecc385e127fc624c2  config-sony-pdx213.aarch64
 508ae6fc36dc410d9be63c95ba2040f903b1e7a05b23827035eeb1a63fd27580c91c51fa9f48115863b00f7f4fe2d06ee3603192eb47c0bb1ee1c07bc117bc36  0001-arm64-dts-qcom-sm6350-sony-pdx213-enable-UFS.patch
 aba34a1829112b6f1dba574727172440fb66d66f5a2134378b6fe17044addc0370499499730ab3587654b93ebfb147f69e4d9a1ae4e1650c96d8abac838c1cfb  0002-wcd937x-channel-map.patch
 1e454c2fc0e8252911595f879fc8d2f3ea14f703738ef327d64546c6ccafa56202a4a063cfd6c7975c9995729008fa7d67e7c18508e98c4fe6b3f1e0abaa9203  0003-sm6350-platform.patch
-7d4c2e7fdc85e3961436d113493473a3c3e886845374007008b2c754b4a66bf26009daba605d5ff755ba69546a7ac9e8ef93d7540179e39403b539d537c27ba0  pdx213-audio.dtsi
-44886b18822cc42696a366c99582305a6bbe3d0fa91f684ed87ce15aaa4e49378306d030c36cdbb345171aae6c27aca20761e1104de5947f0bf699e3b94d5ba3  pdx213-aw882xx.dtsi
+68ecd66044332d2fdfb8ff2e4764df7e3f8a7e164f1089d81b646cb3d7c0f2439925975687082a153dc87a523e2f7e0876072cbcf26ae05762639ccec6136771  0004-pm7250b-vibrator.patch
+b25807783c6eaab8eaf0972b0cff51cb51849398169050989108ce2cc526c5a95d6231081189a0798ad5094b7d17de84491c2cdccff2e323340549a836b2dea2  0005-wcd937x-mode-indices.patch
+6d03cb612aa74c333ff194205038eeac814f862467a316e067eac0c8e18382606ff85c9ddb668c4333a9ef5e570ba31ab661d387552a1605e798c00cae38ef08  0006-pm7250b-battery-status.patch
+0324c3a056bb2c2520548ab7bd233e64446268119643714749d881f940496a0d674f88841229212e86a2a03fa3f4f4f05a5ac8bcce2f84f6cbd03c0237124dba  0007-pdx213-cpu-model.patch
+b39c416cb3f6fe5becab7fc461dddf19b079a1c7a159f7e2f026f57c6f534136e0981d180d5a0f870d538cff53f9d58791da1345e3ec8fab905df73718240408  pdx213-input.dtsi
+549289fb49e229e88dae93c28ae17e5dacb825e32b9bd161be296a16e5d70b51c8b8da17bca92b2c36d9b35a621e93b34abb9717a29adf4001f1831839cf48b8  pdx213-audio.dtsi
+8049a8b82d556353956406ee0327be6f996d3433d60b94af6c4e54c889ff48dde0edecd95371b580ad0027e7cb007bc61af6c91a30203e95789b6852024e8f20  pdx213-aw882xx.dtsi
 "

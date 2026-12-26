@@ -7,7 +7,8 @@ StartLimitBurst=15
 [Service]
 ExecStartPre=/usr/bin/test -b /dev/disk/by-partlabel/TA
 ExecStart=/usr/bin/ta-service /dev/disk/by-partlabel/TA
-Restart=on-failure
+# The upstream select loop can exit successfully after a transport error.
+Restart=always
 RestartSec=3
 DevicePolicy=closed
 DeviceAllow=/dev/disk/by-partlabel/TA r

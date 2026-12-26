@@ -16,8 +16,10 @@ Read the user's current request, applicable `AGENTS.md` files and the [hardware 
 | Fetch, stage and build | `scripts/build.sh`, `scripts/prepare.py` | Prepare a fresh Linux directory using the README. Check both upstream Git revisions and the channel. |
 | Boot | `device/testing/device-sony-pdx213/{deviceinfo,kernel-cmdline.conf,modules-initfs}`, `scripts/pack.py`, `scripts/pdx213-board.dtso` | Check the export with `scripts/check_images.py`, then use `pack.check_install` on the signed set. |
 | Linux | `device/testing/linux-sony-pdx213/APKBUILD`, patches and config | Apply against a clean upstream tree. Build the kernel, modules and both DTBs. Check the packaged module release matches the kernel. |
-| Audio | `pdx213-audio.dtsi`, `pdx213-aw882xx.dtsi`, `0002-wcd937x-channel-map.patch`, `pdx213.conf` and `HiFi.conf` | Check ALSA card registration first, then mixer names, UCM resolution and real playback or capture. |
-| Modem and sensors | `modem/ta-service-pdx213`, `20-pdx213.conf`, `pdx213-firmware.sh`, `firmware-sony-pdx213/APKBUILD` | Inspect active slot, firmware mounts, remote processors and QMI services. Do not copy calibration data into logs. |
+| Audio | `pdx213-audio.dtsi`, `pdx213-aw882xx.dtsi`, `pdx213.conf`, `HiFi.conf`, `VoiceCall.conf`, `Codec.conf`, `Enhanced.conf` | Check ALSA card registration, mixer names, UCM resolution and actual playback. Keep call and media priorities separate. |
+| Modem | `modem/ta-service-pdx213`, `pdx213-firmware.sh`, `pdx213-modem.sh` | Inspect active slot, firmware mounts, remote processors and QMI services. Never write modem calibration. |
+| Sensors | `hexagonrpcd-sony-pdx213`, `pdx213-sensors.sh`, `30-pdx213.conf`, `75-pdx213-fastrpc.rules` | Check the read-only loader mounts, board orientation and live proxy values. Do not copy registry contents into logs. |
+| Controls | `pdx213-input.dtsi`, `pdx213-feedback.json`, `pdx213-button.py`, `pdx213-sound.py` | Keep Phosh UI changes in the Phosh split package. Test the existing user’s shortcut list stays intact. |
 | USB writes | `scripts/flash.py` | Keep the default dry run. Verify model, unlock, slot, sizes and the image pair in the same session. |
 
 Keep `device/testing` aligned with the [Nura packaging rules](https://docs.nura.eco/pmaports/main/packaging/device-categorization.html). Preserve package names and command-line keys used by upstream tools. Do not replace every occurrence of `postmarketos` with `nura`. Keep the port independent of stale worktrees and hand-edited images.
@@ -63,12 +65,17 @@ for path in /sys/class/remoteproc/remoteproc*; do
 done
 cat /proc/asound/cards /proc/asound/pcm
 alsaucm listcards
-wpctl status
+pactl list short sinks
+systemctl is-active hexagonrpcd-adsp-sensorspd iio-sensor-proxy
+upower -i /org/freedesktop/UPower/devices/DisplayDevice
 ```
 
 - **No root filesystem**. Compare the raw ext4 UUID to the command line. Check UFS and PHY built-ins. The workflow produces one ext4 filesystem. Do not try to repair a failed check by editing UUIDs in the boot image.
 - **Modem watchdog or UIM failure**. Confirm that `/run/msm-firmware-loader/target/qcom/sm6350/sony/pdx213` resolves `adsp.mbn`, `cdsp.mbn`, `modem.mbn`, `wlanmdsp.mbn` and `modem_pr/mcfg/configs`. The [PDX213 maintainer's modem notes](https://git.erebion.eu/forgejo/erebion/pdx213-temp/src/branch/main/notes/modem.md) associate the watchdog with missing Sony TA service. Confirm the modem is on QRTR node 0, the host exposes services 227–229 and the TA partition has a read-only consumer. Never write TA or dump its contents. Check for `DOG detects stalled initialization` over at least five minutes before testing registration. Working Wi-Fi alone does not establish telephony.
 - **No audio**. Check deferred probes, ADSP, SoundWire, WCD937x and the `sm8250` ALSA driver in order. Compare actual `amixer` controls with UCM. Keep the default board free of an unconfirmed amplifier. Sony describes two parts sharing reset. Require positive hardware evidence for AW882xx at 0x34 before selecting that tree. Never drive both reset paths. Check the earpiece and jack at low volume and respect microphone privacy.
-- **No sensors**. Check active vendor mappings and the loader's `hexagonrpc` paths for DSP files and sensor configuration before changing the kernel.
+- **Late modem crash**. Separate `uim_2` starvation from early firmware initialization failures. Compare `journalctl -k -b -1 -o short-monotonic` with `journalctl -b -u pdx213-modem`. With authorized USB access use `sudo qmicli -p -d qrtr://0 --dms-get-operating-mode` and `nmcli -t -f WWAN,WWAN-HW radio`. Test for at least 15 minutes. A single online response does not establish stability. The startup helper checks for persistent `shutting-down` twice, requires both radio switches on and leaves airplane mode and SIM selection to Nura.
+- **No sensors**. The loader provides stock DSP and registry files. The helper creates only a runtime view in `/run/pdx213-sensors`. The stage name selects an orientation group and does not measure the board revision. Keep the extra FastRPC file mapping limited to `sns_reg_version`. Check `monitor-sensor --light --accel --proximity` after the SSC startup retries. Confirm both portrait and landscape with the user.
+- **Black screen**. On a development build inspect `/run/pdx213-plymouth.log` locally. Keep raw logs private. Check the initramfs contains the panel, GPU firmware, theme and `hooks-cleanup/30-pdx213-plymouth.sh`. A renderer opening alone does not prove a visible logo. If `greetd` waits in `vt_waitactive` on tty1, confirm Phrog uses vt 7 before switching to it. Verify the compositor’s GL renderer in the Phoc journal.
+- **Audio checks**. Unlock Phosh first. The greeter can hold the sound card. MultiMedia1 drives the WCD, MultiMedia2 captures, and MultiMedia3 drives the optional AW882xx. Confirm two active playback PCMs with silence before any low-level channel check. Leave the phone away from ears. Do not record a microphone, place calls or access location without consent. Local CallAudio mode changes prove routing only. The kernel lacks a verified cellular voice PCM for q6voiced.
 
 Update the README checklist only from evidence for the current image. Separate compiled, packaged, booted, enumerated and physically tested results. Record regressions and what remains unknown. Keep this directory focused on instructions for future agents.

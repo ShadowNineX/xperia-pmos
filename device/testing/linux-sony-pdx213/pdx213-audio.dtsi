@@ -225,6 +225,15 @@
 		};
 	};
 
+	/* Keep the optional speaker PCM at index 2, before the backends. */
+	mm3-dai-link {
+		status = "disabled";
+		link-name = "MultiMedia3";
+		cpu {
+			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA3>;
+		};
+	};
+
 	wcd-playback-dai-link {
 		link-name = "WCD Playback";
 		cpu {

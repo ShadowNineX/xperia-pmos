@@ -23,17 +23,17 @@ if [ "$(cat UDC)" = "$controller" ]; then
 	exit 0
 fi
 
-# Linux Foundation multifunction gadget with an interface association
-# descriptor. Windows should bind usbser to the ACM function, not the
-# incompatible ELMO device driver registered for 0525:a4a7 on some hosts.
+# Expose our single ACM function as a CDC device. The Windows composite
+# parent driver failed to start when presented with only one function.
 echo 0x1d6b > idVendor
 echo 0x0104 > idProduct
-echo 0xef > bDeviceClass
+echo 0x02 > bDeviceClass
 echo 0x02 > bDeviceSubClass
 echo 0x01 > bDeviceProtocol
 mkdir -p strings/0x409 configs/c.1/strings/0x409 functions/acm.usb0
 echo "Nura" > strings/0x409/manufacturer
 echo "Xperia 10 III console" > strings/0x409/product
+echo "pdx213-dev" > strings/0x409/serialnumber
 echo "USB serial" > configs/c.1/strings/0x409/configuration
 echo 250 > configs/c.1/MaxPower
 if [ ! -L configs/c.1/acm.usb0 ]; then
