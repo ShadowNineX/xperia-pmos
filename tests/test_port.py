@@ -103,6 +103,22 @@ class ImageTests(TemporaryFiles):
             with self.assertRaisesRegex(ValueError, "differs"):
                 check_images.check_pair(self.boot, self.root)
 
+    def test_require_current_port_packages_even_if_image_pair_matches(self):
+        packages = check_images.port_versions()
+        self.assertIn("linux-sony-pdx213", packages)
+        self.assertIn("device-sony-pdx213", packages)
+        current = "".join(f"P:{name}\nV:{version}\n\n" for name, version in packages.items())
+        with patch("subprocess.check_output", return_value=current) as read:
+            check_images.check_versions(self.root)
+            for name, version in packages.items():
+                with self.subTest(package=name):
+                    read.return_value = current.replace(f"P:{name}\nV:{version}", f"P:{name}\nV:old")
+                    with self.assertRaisesRegex(ValueError, name):
+                        check_images.check_versions(self.root)
+            read.return_value = ""
+            with self.assertRaisesRegex(ValueError, "missing"):
+                check_images.check_versions(self.root)
+
     def test_wrong_board(self):
         self.kernel = self.kernel.replace(b"pdx213", b"pdx215")
         self.write_boot()

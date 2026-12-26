@@ -10,6 +10,8 @@ import tarfile
 import tempfile
 import zipfile
 
+import camera_modes
+
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGES = REPO / "device/testing"
@@ -23,7 +25,7 @@ MODEM_PACKAGE = REPO / "modem/ta-service-pdx213"
 IMAGE = "SW_binaries_for_Xperia_Android_13_4.19_v4a_lena.img"
 ZIP_SHA256 = "870e5ce0e3e8ca1d254d53c3a579b070f37647021729121f7479d5f0951e4529"
 FIRMWARE = "firmware-sony-pdx213-20261226"
-FILES = (
+FIRMWARE_FILES = (
     "a619_gmu.bin",
     "a615_zap.mdt",
     "a615_zap.b00",
@@ -39,6 +41,7 @@ FILES = (
     "aw882xx_spk_reg.bin",
     "aw882xx_rcv_reg.bin",
 )
+FILES = FIRMWARE_FILES + camera_modes.FILES
 
 
 def verify_zip(archive: Path) -> None:
@@ -57,7 +60,8 @@ def extract_firmware(archive: Path, work: Path) -> None:
         source.extract(IMAGE, work)
 
     subprocess.run(["simg2img", IMAGE, "odm.raw"], cwd=work, check=True)
-    for name in FILES:
+    camera_modes.extract(work / "odm.raw", work)
+    for name in FIRMWARE_FILES:
         command = f"dump /firmware/{name} {name}"
         subprocess.run(["debugfs", "-R", command, "odm.raw"], cwd=work, check=True)
         # debugfs can exit successfully even if the requested file was missing.

@@ -2,7 +2,7 @@ maintainer="terrace <terraceonhigh@gmail.com>"
 pkgname=device-sony-pdx213
 pkgdesc="Sony Xperia 10 III"
 pkgver=2
-pkgrel=16
+pkgrel=17
 url="https://nura.eco"
 license="MIT"
 arch="aarch64"
@@ -35,6 +35,7 @@ source="
 	kernel-cmdline.conf
 	modules-initfs
 	30-pdx213-gpu.files
+	10-pdx213-splash.sh
 	30-pdx213-plymouth.sh
 	pdx213.plymouth
 	pdx213.script
@@ -76,6 +77,7 @@ build() {
 package() {
 	devicepkg_package "$startdir" "$pkgname"
 	install -Dm644 "$srcdir"/30-pdx213-gpu.files -t "$pkgdir/usr/share/mkinitfs/files/"
+	install -Dm755 "$srcdir"/10-pdx213-splash.sh -t "$pkgdir/usr/share/mkinitfs/hooks/"
 	install -Dm755 "$srcdir"/30-pdx213-plymouth.sh -t "$pkgdir/usr/share/mkinitfs/hooks-cleanup/"
 	install -Dm644 "$srcdir"/pdx213.plymouth "$srcdir"/pdx213.script \
 		-t "$pkgdir/usr/share/plymouth/themes/pdx213/"
@@ -124,7 +126,7 @@ phosh() {
 
 devtools() {
 	pkgdesc="Xperia 10 III USB serial console and diagnostics"
-	depends="$pkgname=$pkgver-r$pkgrel alsa-utils qrtr systemd"
+	depends="$pkgname=$pkgver-r$pkgrel alsa-utils libcamera-tools qrtr systemd v4l-utils"
 	# Explicit opt-in only. Do not let the systemd split install this automatically.
 	local units="$subpkgdir/usr/lib/systemd/system"
 	install -Dm755 "$srcdir"/20-pdx213-display.sh -t "$subpkgdir/usr/share/mkinitfs/hooks-cleanup/"
@@ -141,9 +143,10 @@ devtools() {
 
 sha512sums="
 1776dd65bb24a568d29cf242efb863fd75ee2415e019cf6daac496e45977e068810fc9a2379c7584593376b509ac0bafbf329bae87db054f6e6f08cc86b673a5  deviceinfo
-7f3c30ed78be886f3c8a982437c3add5503ce30694b49f4e82294d314cc3cdf55396a4100017f7687d945041670dddd4823665b9c86b8b42bd38d067f73316cc  kernel-cmdline.conf
+fd9ca8d1ffcb989f40e6ac998788c78e700d9b1560a25fda15c7f3d6fc429a2f23943eaa60f9373926e802e9589e1a506b60f7bab105834390e490dd0f127ee8  kernel-cmdline.conf
 969c6b52bca4cefe5c2fc6347542fe5f5269883f11d454b5e07c504a628de3c84d5deddf2f78009d081fca376c5c1173bb263778259599bd698a8934cc3da4b3  modules-initfs
 5355a8a3ce6474e5a654fbd5575c1415e24f90fa639c95419df485dbf2215a445f5734ef4194ad1a6c1daf2d5341db7bafcb47d481ce41043e0a980b4cce9b3a  30-pdx213-gpu.files
+eed96e4cd2556b0e2493552f3116789dab60f3da5c9f7765b1fc9e795a996cc18172664def6c89cd067a8f58f94f7a7f0ca25ec3cc29815b49eab531cf1e7527  10-pdx213-splash.sh
 c8c4eda5432b0d04206c02ab19038f9eb8ec8badf0f576f7a28bf416db33e6680c1dd16d3d5635d13988b8b10b917a856aac49f608fcfbb12c45b6fa60b959e2  30-pdx213-plymouth.sh
 1ce2f13b3fef755982c909cf7a6fc25d4336b5791c213d884ea5859da945abd824a96cbd1bfd31ab9399f5930b1b881779ec26f42ab9921910ccfea406f8ad5e  pdx213.plymouth
 8f1b59fea311b27af30c7c5adb77a331edd3543136ec510e430d6da529e36d709d3c7ccea34f8b6f0bf00449fed93e379175a8d7ea76a865e55230e79bc72321  pdx213.script

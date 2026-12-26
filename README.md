@@ -18,7 +18,7 @@ Checks describe tests on a real XQ-BT52 using the development image with AW882xx
 | [ ] | Stability | A modem `uim_2` watchdog failure preceded reboots after 3–10 minutes without a SIM. The larger QRTR buffers did not prevent it. |
 | [x] | Phosh | Lock screen, unlock and Settings tested. |
 | [x] | Processor | Settings → About showed Qualcomm Snapdragon 690 (SM6350). All eight cores reported the model. |
-| [ ] | Nura boot logo | The green logo appeared during a manual Plymouth replay on tty2. Startup stayed black on r16. |
+| [x] | Nura boot logo | Green logo seen during the r17 boot. Plymouth took tty2 at 3.7 seconds and handed off to Phosh. |
 | [x] | Display and GPU | 1080×2520. Phoc logged Freedreno FD619, OpenGL ES 3.2 and Mesa 26.3.2. GPU execution counters increased. |
 | [ ] | Hardware video decoding | Test separately from desktop rendering. |
 | [x] | Touch and feedback | Unlock, typing and stronger vibration confirmed. The S6SY761 had intermittent I²C timeouts during one r16 startup. |
@@ -44,12 +44,17 @@ Checks describe tests on a real XQ-BT52 using the development image with AW882xx
 | [x] | Rotation and light | Confirmed portrait and landscape after axis correction. Live lux and proximity readings returned. |
 | [ ] | Compass and GPS | Magnetometer and compass returned values. Heading accuracy and a satellite fix are unverified. |
 | [ ] | NFC | NXP controller enumerated as `nfc0` and powered on and off. A real tag still needs testing. |
-| [ ] | Cameras | Camera opens but reports no camera. The sensor drivers and board connections are incomplete. |
+| [x] | Camera frame delivery | On r17 all three rear sensors and the front sensor each delivered three frames to `cam` under the Phosh account. |
+| [ ] | Camera detection at startup | A front sensor timeout on another boot kept all four cameras out of Phosh until the sensor was probed again. |
+| [ ] | Rear wide | IMX486, 4032×3016. Verify preview, focus and capture. |
+| [ ] | Rear ultrawide | S5K4H7, 3264×2448. Verify preview and capture. |
+| [ ] | Rear telephoto | OV8856, 3264×2448. Verify preview, focus and capture. |
+| [ ] | Front camera | S5K4H7, 3264×2448. The live preview was very dark. Orientation and capture remain unverified. |
 | [ ] | Suspend and wake | Test display, network, charge and touch after wake. |
 
 ## Xperia controls
 
-- The lower right button opens **Camera** by default on a fresh Phosh account. Camera preview is still unavailable. Open **Side Button** to choose another app or **Unassigned**. Shortcuts work while unlocked. The default leaves existing user shortcuts alone.
+- The lower right button defaults to **Camera** on a fresh Phosh account. Open **Side Button** to choose another app or **Unassigned**. Shortcuts work while unlocked. The default leaves existing user shortcuts alone.
 - On the AW882xx build, select the phone loudspeaker in **Settings → Sound**, then open **Enhanced Sound**. Start at low volume with the phone away from your ear. **Stereo** sends left to the earpiece and right to the bottom speaker. **Reversed stereo** swaps those channels. **Dual mono** sends the average of both channels to each output. **Bottom speaker** returns to the normal mono output.
 - The **Voice Call** profile excludes paired playback. Nura's call service prefers a connected wired headset or the earpiece for calls and selects the normal media profile afterwards. Select Enhanced Sound again after a call if needed.
 - Toggle rotation lock in Phosh quick settings. For light and proximity checks, use `monitor-sensor --light --accel --proximity` on the phone.
@@ -78,7 +83,11 @@ The default **release** profile keeps Nura's regular USB modes and excludes the 
 
 The script fetches pmbootstrap 3.13.1 and v26.12 pmaports, verifies the Sony ZIP and builds the device, firmware, kernel and [modem service](modem/ta-service-pdx213) packages. It creates a raw pmbootstrap pair under `export/`, then packs the Sony layout under **`images/`**. Only use the latter for flashing. Keep `boot.img`, `dtbo.img`, `vbmeta.img` and `sony-pdx213.img` together. The last file is a symlink. To save an independent copy use `cp -L "$build"/images/*.img /path/to/private-directory/`.
 
-The packer signs both boot partition hashes with a one-time, in-memory RSA key and verifies the manifest. The bootloader stays unlocked. The ephemeral key proves local consistency, not publisher identity. For repeat signing use `scripts/pack.py --key` with an external RSA-4096 key path. A retry reuses staged sources. Use a **new** build directory after source edits or when switching profiles.
+The [four cameras](https://www.sony.co.uk/electronics/support/mobile-phones-tablets-mobile-phones/xperia-10-iii/specifications) each have one full-resolution RAW10 mode in this port. The build extracts the wide, ultrawide and front sensor settings locally from the verified Sony ZIP. The telephoto driver uses the Linux 3264×2448 table with the board’s 24 MHz clock. Autofocus and camera tuning are still experimental.
+
+The packer signs both boot partition hashes with a one-time, in-memory RSA key and verifies the manifest. The bootloader stays unlocked. This checks local consistency. It cannot establish publisher identity. For repeat signing use `scripts/pack.py --key` with an external RSA-4096 key path.
+
+Use a **new** build directory after package edits or when switching profiles. The build checks a source digest before resuming. Flash preflight compares the five installed port package versions with this checkout and rejects a mismatch. After a flash, compare `findmnt -no UUID /` on the phone with the UUID printed by the tool.
 
 For a **development** image with a USB login prompt and `pdx213-check`, use a separate directory and one extra flag. Keep the same `build` variable for the flash commands below.
 

@@ -28,7 +28,7 @@ for option in "${@:3}"; do
     esac
 done
 echo "Building $profile with the $board device tree"
-for tool in git python3 simg2img debugfs e2fsck img2simg openssl kpartx dtc fdtput fdtget fdtoverlay; do
+for tool in git python3 sha256sum simg2img debugfs e2fsck img2simg openssl kpartx dtc fdtput fdtget fdtoverlay; do
     command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
 archive=$(realpath -e "$1")
@@ -37,6 +37,14 @@ if [[ "$build" == /mnt/[a-z]/* || "$build" == *" "* ]]; then
     echo "Choose a Linux build directory without spaces, e.g. ~/pdx213-build" >&2
     exit 2
 fi
+
+# A retry must not silently build the copy staged before a local source edit.
+source_digest() (
+    cd "$scripts/.."
+    sha256sum device/testing/*/* modem/ta-service-pdx213/* \
+        scripts/{prepare,camera_modes}.py scripts/build.sh | sha256sum
+)
+sources=$(source_digest)
 
 if [[ ! -e "$build" ]]; then
     mkdir -p "$build"
@@ -69,12 +77,17 @@ EOF
     mkdir "$build/pmbootstrap"
     echo 9 > "$build/pmbootstrap/version"
     printf '%s\n' "$profile-$board" > "$build/variant"
+    printf '%s\n' "$sources" > "$build/sources.sha256"
 else
     if [[ ! -f "$build/variant" || $(cat "$build/variant") != "$profile-$board" ]]; then
         echo "Use a new directory for a different build profile or board variant." >&2
         exit 1
     fi
-    echo "Resuming the staged checkout in $build. Use a fresh path for changed sources."
+    if [[ ! -f "$build/sources.sha256" || $(cat "$build/sources.sha256") != "$sources" ]]; then
+        echo "Staged sources differ from this checkout. Choose a new build directory." >&2
+        exit 1
+    fi
+    echo "Resuming matching staged sources in $build."
 fi
 
 pmb() {

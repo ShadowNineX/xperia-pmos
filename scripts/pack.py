@@ -12,7 +12,7 @@ import tempfile
 
 from check_images import (
     BootPayload, DEVELOPMENT_FILES, PAGE, check_boot, check_development_files,
-    check_filesystem, check_pair, installed, parse_boot,
+    check_filesystem, check_pair, check_versions, installed, parse_boot,
 )
 
 
@@ -168,6 +168,7 @@ def check_install(folder: Path) -> str:
         for name in ("boot.img", "dtbo.img"):
             if (expected / name).read_bytes() != (folder / name).read_bytes():
                 raise ValueError(f"{name} does not match the Nura filesystem and Lena layout")
+    check_versions(userdata)
     return str(root)
 
 

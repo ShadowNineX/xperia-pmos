@@ -5,10 +5,13 @@ import argparse
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import uuid
 import zlib
+
+from prepare import MODEM_PACKAGE, PACKAGE_NAMES, PACKAGES
 
 
 PAGE = 4096
@@ -25,6 +28,7 @@ COMMON_FILES = (
     "/usr/lib/systemd/system/hexagonrpcd-adsp-sensorspd.service.d/30-pdx213.conf",
     "/usr/lib/systemd/system/iio-sensor-proxy.service.d/20-pdx213-sensors.conf",
     "/usr/share/mkinitfs/files/30-pdx213-gpu.files",
+    "/usr/share/mkinitfs/hooks/10-pdx213-splash.sh",
     "/usr/share/mkinitfs/hooks-cleanup/30-pdx213-plymouth.sh",
     "/usr/lib/systemd/system/greetd.service.d/30-pdx213-greeter.conf",
     "/usr/share/feedbackd/themes/sony,pdx213.json",
@@ -42,6 +46,9 @@ COMMON_FILES = (
     "/usr/share/plymouth/themes/pdx213/pdx213.script",
     "/usr/bin/nfctool",
     "/usr/libexec/pdx213-firmware",
+    "/usr/lib/firmware/qcom/sm6350/sony/pdx213/imx486_wide.bin",
+    "/usr/lib/firmware/qcom/sm6350/sony/pdx213/s5k4h7_front.bin",
+    "/usr/lib/firmware/qcom/sm6350/sony/pdx213/s5k4h7_ultrawide.bin",
     "/usr/lib/systemd/system/rmtfs.service.d/20-pdx213-rmtfs.conf",
     "/usr/bin/ta-service",
     "/usr/lib/systemd/system/ta-service-pdx213.service",
@@ -181,6 +188,35 @@ def check_profile(userdata: Path, profile: str) -> None:
     check_development_files(userdata, profile == "development")
 
 
+def port_versions() -> dict[str, str]:
+    """Read the literal version fields without executing any packaging scripts."""
+    versions = {}
+    packages = [PACKAGES / name for name in PACKAGE_NAMES] + [MODEM_PACKAGE]
+    for package in packages:
+        recipe = (package / "APKBUILD").read_text()
+        version = re.search(r"^pkgver=([\w.]+)$", recipe, re.MULTILINE)
+        release = re.search(r"^pkgrel=(\d+)$", recipe, re.MULTILINE)
+        if not version or not release:
+            raise ValueError(f"Cannot read the package revision in {package}")
+        versions[package.name] = f"{version[1]}-r{release[1]}"
+    return versions
+
+
+def check_versions(userdata: Path) -> None:
+    """Catch a consistent but outdated install set before opening fastboot."""
+    database = subprocess.check_output(
+        ["debugfs", "-R", "cat /lib/apk/db/installed", userdata], text=True,
+    )
+    installed_versions = dict(re.findall(r"^P:([^\n]+)\nV:([^\n]+)$", database, re.MULTILINE))
+    for package, expected in port_versions().items():
+        actual = installed_versions.get(package, "missing")
+        if actual != expected:
+            raise ValueError(
+                f"{package} is {actual}, expected {expected}. Build a fresh image from this checkout."
+            )
+    print("Verified current Xperia package revisions")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("boot", type=Path)
@@ -190,6 +226,7 @@ def main() -> None:
     try:
         root = check_pair(args.boot, args.userdata)
         if args.profile:
+            check_versions(args.userdata)
             check_profile(args.userdata, args.profile)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))
