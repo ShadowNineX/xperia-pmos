@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import check_images
 import flash
+import pack
 import prepare
 
 
@@ -62,6 +63,41 @@ class ImageTests(TemporaryFiles):
         with self.assertRaisesRegex(ValueError, "UUID"):
             check_images.check_boot(self.boot, uuid.uuid4())
 
+    def test_debug_boot_overrides(self):
+        for option in (b"pmos.debug-shell", b"pmos_debug_shell=1", b"init=/bin/sh",
+                       b"rdinit=/bin/sh", b"rd.break"):
+            with self.subTest(option=option):
+                self.header[64:576] = option.ljust(512)
+                self.write_boot()
+                with self.assertRaisesRegex(ValueError, "override"):
+                    check_images.check_boot(self.boot, self.root_id)
+
+    def test_profile_requires_every_development_file_to_match(self):
+        present = set(check_images.COMMON_FILES)
+
+        def stat(command, **kwargs):
+            path = command[2].removeprefix("stat ")
+            if path in present:
+                return subprocess.CompletedProcess(command, 0, "Inode: 19", "")
+            return subprocess.CompletedProcess(command, 0, "", "File not found")
+
+        with patch("subprocess.run", side_effect=stat):
+            check_images.check_profile(self.root, "release")
+            for path in check_images.DEVELOPMENT_FILES:
+                with self.subTest(path=path):
+                    present.add(path)
+                    with self.assertRaisesRegex(ValueError, "release"):
+                        check_images.check_profile(self.root, "release")
+                    present.remove(path)
+            present.update(check_images.DEVELOPMENT_FILES)
+            check_images.check_profile(self.root, "development")
+            for path in list(present):
+                with self.subTest(path=path):
+                    present.remove(path)
+                    with self.assertRaisesRegex(ValueError, "development"):
+                        check_images.check_profile(self.root, "development")
+                    present.add(path)
+
     def test_stale_kernel_with_matching_uuid(self):
         with patch("subprocess.run"), patch("subprocess.check_output", return_value=b"old"):
             with self.assertRaisesRegex(ValueError, "differs"):
@@ -81,25 +117,129 @@ class ImageTests(TemporaryFiles):
         with self.assertRaises(ValueError):
             check_images.check_boot(self.boot, self.root_id)
 
+    def test_lena_addresses_and_development_flags(self):
+        source = "quiet splash androidboot.hardware=qcom pmos.root_uuid=" + str(self.root_id)
+        release = pack.lena_cmdline(source, False)
+        self.assertIn("androidboot.hardware=pdx213", release)
+        self.assertIn("androidboot.bootdevice=1d84000.ufshc", release)
+        self.assertNotIn("panic=", release)
+        self.assertNotIn("loglevel=", release)
+        development = pack.lena_cmdline(source, True)
+        self.assertNotIn("quiet", development)
+        self.assertNotIn("splash", development)
+        self.assertIn("panic=0", development)
+        self.assertIn("loglevel=7", development)
+        self.assertIn(str(self.root_id), development)
+        with self.assertRaisesRegex(ValueError, "address"):
+            check_images.check_boot(self.boot, self.root_id, lena=True)
+        struct.pack_into("<I", self.header, 20, 0x02000000)
+        struct.pack_into("<I", self.header, 32, 0x01e00000)
+        self.write_boot()
+        check_images.check_boot(self.boot, self.root_id, lena=True)
+        with self.assertRaisesRegex(ValueError, "address"):
+            check_images.check_boot(self.boot, self.root_id)
+
+    def test_avb_requires_both_hashes_and_full_lengths(self):
+        (self.work / "dtbo.img").write_bytes(b"overlay")
+        manifest = f"""Algorithm: SHA256_RSA4096
+Flags: 0
+    Hash descriptor:
+      Image Size: {self.boot.stat().st_size} bytes
+      Partition Name: boot
+      Flags: 0
+    Hash descriptor:
+      Image Size: 7 bytes
+      Partition Name: dtbo
+      Flags: 0
+"""
+        with patch("subprocess.check_output", return_value=manifest), patch("subprocess.run") as verify:
+            pack.verify_manifest(self.work, "avbtool")
+            verify.assert_called_once_with(["avbtool", "verify_image", "--image", "vbmeta.img"],
+                                           cwd=self.work, check=True)
+        for field, wrong in (("Flags: 0", "Flags: 1"), ("dtbo", "vendor"),
+                             ("7 bytes", "2 bytes"), ("SHA256_RSA4096", "NONE")):
+            with self.subTest(field=field), patch("subprocess.check_output",
+                                                  return_value=manifest.replace(field, wrong)):
+                with self.assertRaisesRegex(ValueError, "signed AVB"):
+                    pack.verify_manifest(self.work, "avbtool")
+
     def test_flash_guards(self):
+        (self.work / "dtbo.img").write_bytes(b"dtbo")
+        (self.work / "vbmeta.img").write_bytes(b"metadata")
         values = {
             "product": "XQ-BT52", "unlocked": "yes", "current-slot": "b",
             "is-userspace": "no", "battery-soc-ok": "yes",
             "partition-size:boot_b": "0x6000000", "partition-size:userdata": "0x100000",
+            "partition-size:dtbo_b": "0x1800000", "partition-size:vbmeta_b": "0x10000",
         }
         with patch.object(flash, "getvar", side_effect=lambda device, key: values[key]):
-            self.assertEqual(flash.check_phone("test", self.boot, self.root), "boot_b")
+            self.assertEqual(flash.check_phone("test", self.work), "b")
             for key, bad in (
                 ("current-slot", "c"),
                 ("unlocked", "no"),
                 ("product", "other"),
                 ("partition-size:userdata", "4"),
+                ("partition-size:boot_b", "4"),
+                ("partition-size:dtbo_b", "2"),
+                ("partition-size:vbmeta_b", "4"),
                 ("is-userspace", "yes"),
                 ("battery-soc-ok", "no"),
             ):
                 with self.subTest(key=key), patch.dict(values, {key: bad}):
                     with self.assertRaises(ValueError):
-                        flash.check_phone("test", self.boot, self.root)
+                        flash.check_phone("test", self.work)
+
+    def test_signed_set_with_unrelated_ramdisk(self):
+        embedded = self.boot.read_bytes()
+        struct.pack_into("<I", self.header, 20, 0x02000000)
+        struct.pack_into("<I", self.header, 32, 0x01e00000)
+        self.write_boot()
+        correct = self.boot.read_bytes()
+        self.boot.write_bytes(correct[:-4] + b"oops")
+
+        def pack_expected(folder, *args, **kwargs):
+            (folder / "boot.img").write_bytes(correct)
+
+        with patch.object(pack, "android_tools", return_value={"avbtool": "avbtool"}), \
+                patch.object(pack, "check_filesystem", return_value=(self.root_id, embedded)), \
+                patch.object(pack, "installed", return_value=False), \
+                patch.object(pack, "verify_manifest") as verified, \
+                patch.object(pack, "pack_images", side_effect=pack_expected):
+            with self.assertRaisesRegex(ValueError, "boot.img does not match"):
+                pack.check_install(self.work)
+            verified.assert_called_once()
+
+    @patch("builtins.print")
+    @patch.object(flash, "find_phone", return_value="test")
+    @patch.object(flash, "check_install", return_value="test-uuid")
+    @patch.object(flash, "check_phone", return_value="a")
+    @patch.object(flash, "flash")
+    @patch("subprocess.run")
+    def test_flash_modes(self, run, write, phone, check, find, _print):
+        flash.install(self.work)
+        check.assert_called_once_with(self.work)
+        find.assert_called_once()
+        write.assert_not_called()
+        run.assert_not_called()
+        expected = ["boot_a", "dtbo_a", "vbmeta_a"]
+        flash.install(self.work, boot_only=True)
+        self.assertEqual([call.args[1] for call in write.call_args_list], expected)
+        run.assert_not_called()
+        write.reset_mock()
+        flash.install(self.work, erase_userdata=True)
+        self.assertEqual([call.args[1] for call in write.call_args_list], ["userdata", *expected])
+        self.assertEqual(run.call_args.args[0][0], "img2simg")
+        write.reset_mock()
+        phone.side_effect = ["a", "b"]
+        with self.assertRaisesRegex(ValueError, "slot changed"):
+            flash.install(self.work, boot_only=True)
+        write.assert_not_called()
+        find.reset_mock()
+        check.side_effect = ValueError("Invalid image set")
+        with self.assertRaisesRegex(ValueError, "Invalid image set"):
+            flash.install(self.work, erase_userdata=True)
+        find.assert_not_called()
+        write.assert_not_called()
 
 
 class FirmwareTests(TemporaryFiles):
@@ -138,8 +278,8 @@ class FirmwareTests(TemporaryFiles):
                     self.assertTrue((board / "modem_pr/mcfg/configs").samefile(configs))
 
     def test_recipe_checksums(self):
-        for name in prepare.PACKAGE_NAMES:
-            package = prepare.PACKAGES / name
+        packages = [prepare.PACKAGES / name for name in prepare.PACKAGE_NAMES]
+        for package in [*packages, prepare.MODEM_PACKAGE]:
             recipe = (package / "APKBUILD").read_text()
             for source in package.iterdir():
                 if source.name != "APKBUILD":

@@ -3,15 +3,31 @@
 set -euo pipefail
 
 scripts=$(cd "$(dirname "$0")" && pwd)
-if (( $# < 2 || $# > 3 )); then
-    echo "Usage: $0 LENA.zip BUILD_DIRECTORY [--aw882xx]" >&2
+if (( $# < 2 )); then
+    echo "Usage: $0 LENA.zip BUILD_DIRECTORY [--development] [--aw882xx]" >&2
     exit 2
 fi
-if [[ $# == 3 && $3 != --aw882xx ]]; then
-    echo "Unknown amplifier option: $3" >&2
-    exit 2
-fi
-for tool in git python3 simg2img debugfs e2fsck img2simg openssl kpartx; do
+profile=release
+board=standard
+prepare_options=()
+install_options=()
+pack_options=()
+for option in "${@:3}"; do
+    case "$option" in
+        --development)
+            profile=development
+            install_options=(--add device-sony-pdx213-devtools-systemd)
+            pack_options=(--development)
+            ;;
+        --aw882xx)
+            board=aw882xx
+            prepare_options=(--aw882xx)
+            ;;
+        *) echo "Unknown option: $option" >&2; exit 2 ;;
+    esac
+done
+echo "Building $profile with the $board device tree"
+for tool in git python3 simg2img debugfs e2fsck img2simg openssl kpartx dtc fdtput fdtget fdtoverlay; do
     command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
 archive=$(realpath -e "$1")
@@ -27,7 +43,7 @@ if [[ ! -e "$build" ]]; then
     git clone --depth 1 --branch v26.12 https://gitlab.nura.eco/nura/pmaports.git "$build/ports"
     # pmbootstrap reads channels.cfg from origin/main even on a release branch.
     git -C "$build/ports" fetch --depth 1 origin main:refs/remotes/origin/main
-    python3 "$scripts/prepare.py" "$archive" "$build/ports" "${@:3}"
+    python3 "$scripts/prepare.py" "$archive" "$build/ports" "${prepare_options[@]}"
 
     jobs=$(nproc)
     if (( jobs > 14 )); then jobs=14; fi
@@ -51,10 +67,10 @@ EOF
     # Match the empty work directory made by pmbootstrap 3.13.1 init.
     mkdir "$build/pmbootstrap"
     echo 9 > "$build/pmbootstrap/version"
-    printf '%s\n' "${3:-standard}" > "$build/variant"
+    printf '%s\n' "$profile-$board" > "$build/variant"
 else
-    if [[ ! -f "$build/variant" || $(cat "$build/variant") != "${3:-standard}" ]]; then
-        echo "Use a new directory for the first build or a different board variant." >&2
+    if [[ ! -f "$build/variant" || $(cat "$build/variant") != "$profile-$board" ]]; then
+        echo "Use a new directory for a different build profile or board variant." >&2
         exit 1
     fi
     echo "Resuming the staged checkout in $build. Use a fresh path for changed sources."
@@ -68,15 +84,17 @@ pmb() {
 }
 
 if [[ ${PDX213_PREPARE_ONLY:-0} == 1 ]]; then
-    echo "Sources staged in $build/ports/device/testing"
+    echo "Sources staged under $build/ports/device/testing and $build/ports/modem"
     exit 0
 fi
 
 pmb kconfig check --categories community linux-sony-pdx213
-pmb build --lax firmware-sony-pdx213 linux-sony-pdx213 device-sony-pdx213
-ssh_options=(--no-sshd)
-if [[ ${PDX213_SSH:-0} == 1 ]]; then ssh_options=(); fi
-pmb install --single-partition --filesystem ext4 --no-sparse "${ssh_options[@]}"
+pmb build --lax firmware-sony-pdx213 linux-sony-pdx213 ta-service-pdx213 device-sony-pdx213
+pmb install --single-partition --filesystem ext4 --no-sparse "${install_options[@]}"
 pmb export --no-install "$build/export"
-python3 "$scripts/check_images.py" "$build/export/boot.img" "$build/export/sony-pdx213.img"
-echo "Verified images in $build/export. Flashing is a separate step."
+python3 "$scripts/check_images.py" --profile "$profile" \
+    "$build/export/boot.img" "$build/export/sony-pdx213.img"
+# These are host-side image tools. They are never added to the phone's rootfs.
+pmb chroot --add android-tools-avbtool,android-tools-mkdtboimg,android-tools-mkbootimg -- /bin/true
+python3 "$scripts/pack.py" "$build/export" "$build/images" "${pack_options[@]}"
+echo "Verified install images in $build/images. Flashing is a separate step."

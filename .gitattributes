@@ -4,6 +4,7 @@
 .gitattributes text eol=lf
 .gitignore text eol=lf
 /device/** text eol=lf
+/modem/** text eol=lf
 /scripts/** text eol=lf
 /tests/** text eol=lf
 *.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

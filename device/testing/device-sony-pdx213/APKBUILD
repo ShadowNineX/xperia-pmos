@@ -2,14 +2,13 @@ maintainer="terrace <terraceonhigh@gmail.com>"
 pkgname=device-sony-pdx213
 pkgdesc="Sony Xperia 10 III"
 pkgver=2
-pkgrel=1
+pkgrel=6
 url="https://nura.eco"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
 depends="
 	alsa-ucm-conf
-	alsa-utils
 	android-tools-mkbootimg
 	firmware-qcom-adreno-a630-sqe
 	firmware-sony-pdx213
@@ -20,13 +19,13 @@ depends="
 	msm-firmware-loader
 	msm-firmware-loader-hexagonrpcd
 	postmarketos-base
-	qrtr
 	soc-qcom
 	soc-qcom-modem
 	soc-qcom-qbootctl
+	ta-service-pdx213
 "
 makedepends="devicepkg-dev"
-subpackages="$pkgname-systemd"
+subpackages="$pkgname-systemd $pkgname-devtools-systemd:devtools"
 source="
 	deviceinfo
 	kernel-cmdline.conf
@@ -35,6 +34,11 @@ source="
 	pdx213.conf
 	pdx213-firmware.sh
 	20-pdx213.conf
+	pdx213-usb-serial.sh
+	pdx213-usb-serial.service
+	30-pdx213-usb.conf
+	pdx213-check.sh
+	30-pdx213-journal.conf
 "
 
 build() {
@@ -54,6 +58,20 @@ package() {
 		-t "$pkgdir/usr/lib/systemd/system/msm-firmware-loader.service.d/"
 }
 
+devtools() {
+	pkgdesc="Xperia 10 III USB serial console and diagnostics"
+	depends="$pkgname=$pkgver-r$pkgrel alsa-utils qrtr systemd"
+	# Explicit opt-in only. Do not let the systemd split install this automatically.
+	local units="$subpkgdir/usr/lib/systemd/system"
+	install -Dm755 "$srcdir"/pdx213-check.sh "$subpkgdir/usr/bin/pdx213-check"
+	install -Dm755 "$srcdir"/pdx213-usb-serial.sh "$subpkgdir/usr/libexec/pdx213-usb-serial"
+	install -Dm644 "$srcdir"/30-pdx213-usb.conf -t "$units/usb-signaller.service.d/"
+	install -Dm644 "$srcdir"/30-pdx213-journal.conf -t "$subpkgdir/usr/lib/systemd/journald.conf.d/"
+	install -Dm644 "$srcdir"/pdx213-usb-serial.service -t "$units/"
+	mkdir -p "$units/usb-gadget.target.wants"
+	ln -s ../pdx213-usb-serial.service "$units/usb-gadget.target.wants/"
+}
+
 sha512sums="
 1776dd65bb24a568d29cf242efb863fd75ee2415e019cf6daac496e45977e068810fc9a2379c7584593376b509ac0bafbf329bae87db054f6e6f08cc86b673a5  deviceinfo
 694815845f976f60f932458d05c4d0061b6f82b75d562bae6dc17f9758e382a1ec76f259f89b9279a19a478b7fbe4dc974a1600024537248c669bdaf36ec45eb  kernel-cmdline.conf
@@ -62,4 +80,9 @@ sha512sums="
 e2f3db6e8f37db8747d82f8e4f9ed99e4b20bc03589d41fdebe48d95d7a049588164ed2562f523108e2e75b7324e89468975a37cbb4c54272926a6857336c220  pdx213.conf
 b57745e908571b5a55e6eabaa0029c1d4a6a63eff890ab5ce591235b3a30a18cf2ba560d56c4d480ecdc8b6d6df028acdf832d6f9155f61b535d12543978ce35  pdx213-firmware.sh
 fbd8b71ab2aaf17bd43735225a00bc94603147aa5a0873abda2142bf4299a70a2cc2d76bc2e468fe4f12055cc1c8d8e930cd4051b3a1a1fac04865a50453d78c  20-pdx213.conf
+8a4c48c17b17ecceeccb2a5e9e17bfde8c3cee4fa40ecc7d59fe8361668a9014e4d97ac14703717a616b0bb1b0838215e43f464fc6de86cbcc2ee122e6e8325e  pdx213-usb-serial.sh
+1c816533e5121b707a8cac1fa9dfad79a45bfc75053f189bab99fef2cc3675d9b369cfcb946f8ab274bf292b4ca2ba49ad57b5aaf27f3ff02b51f65a1db0f597  pdx213-usb-serial.service
+e6156cc42b3907784d9f11b3faf535983adaba0c186668bf0885890258d867db0c8dbcb312fc23c8e96fe0510d477ed0b6bdfd14c8f25450481432ca0f50d949  30-pdx213-usb.conf
+16574b444d0a87ba2e1b7f2e00a9460a89cae488943482636b15e6e067ba8582d0a2ca49340187a908e895ed06eb40ea43c381e8b36226e3eeaa71f49b6f1a54  pdx213-check.sh
+2d3d8d04d1859223cba0dd1c9181c79e6266a3433ae17d9c093e2a4e8bab84dbf2d65caf38a043446e663965644e1efe523d57a7bdd50c26641e8b456d8d63e6  30-pdx213-journal.conf
 "

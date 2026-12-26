@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Check an unlocked XQ-BT52 and flash only userdata and its current boot slot."""
+"""Validate the XQ-BT52 install set. A write requires an explicit flash mode."""
 
 import argparse
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 
-from check_images import check_pair
+from pack import PARTITIONS, USERDATA, check_install
 
 
 def find_phone() -> str:
@@ -30,7 +31,7 @@ def getvar(serial: str, name: str) -> str:
     return match.group(1)
 
 
-def check_phone(serial: str, boot: Path, userdata: Path) -> str:
+def check_phone(serial: str, images: Path) -> str:
     if getvar(serial, "product") != "XQ-BT52" or getvar(serial, "unlocked") != "yes":
         raise ValueError("Expected an unlocked Sony Xperia 10 III XQ-BT52")
     if getvar(serial, "is-userspace") != "no":
@@ -40,12 +41,13 @@ def check_phone(serial: str, boot: Path, userdata: Path) -> str:
     slot = getvar(serial, "current-slot")
     if slot not in ("a", "b"):
         raise ValueError("Unexpected active slot")
-    boot_partition = f"boot_{slot}"
-    for partition, image in ((boot_partition, boot), ("userdata", userdata)):
+    targets = {f"{part}_{slot}": images / f"{part}.img" for part in PARTITIONS}
+    targets["userdata"] = images / USERDATA
+    for partition, image in targets.items():
         capacity = int(getvar(serial, f"partition-size:{partition}"), 0)
-        if image.stat().st_size > capacity:
-            raise ValueError(f"{image.name} exceeds {partition} capacity")
-    return boot_partition
+        if not 0 < image.stat().st_size <= capacity:
+            raise ValueError(f"Invalid {image.name} size for {partition}")
+    return slot
 
 
 def flash(serial: str, partition: str, image: Path) -> None:
@@ -55,31 +57,43 @@ def flash(serial: str, partition: str, image: Path) -> None:
         raise ValueError(f"Failed to write {partition}. Stay in fastboot and inspect the error.")
 
 
+def install(images: Path, *, erase_userdata: bool = False, boot_only: bool = False) -> None:
+    if erase_userdata and boot_only:
+        raise ValueError("Choose only one flash mode")
+    root = check_install(images)
+    serial = find_phone()
+    slot = check_phone(serial, images)
+    print(f"Verified XQ-BT52, slot {slot} and local filesystem UUID {root}", flush=True)
+    if not erase_userdata and not boot_only:
+        print("Dry run complete. No writes made.")
+        return
+    with tempfile.TemporaryDirectory(dir=images.parent) as temp:
+        if erase_userdata:
+            sparse = Path(temp) / "userdata.sparse"
+            subprocess.run(["img2simg", images / USERDATA, sparse], check=True)
+        else:
+            print("Keeping userdata. Fastboot cannot verify the installed UUID.", flush=True)
+        if check_phone(serial, images) != slot:
+            raise ValueError("Active slot changed")
+        if erase_userdata:
+            flash(serial, "userdata", sparse)
+        for part in PARTITIONS:
+            flash(serial, f"{part}_{slot}", images / f"{part}.img")
+    print(f"Slot {slot} written. With only this phone connected, run fastboot reboot.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("export", type=Path, help="directory produced by build.sh")
-    parser.add_argument("--erase-userdata", action="store_true", help="actually flash both images")
+    parser.add_argument("images", type=Path, help="images directory produced by build.sh")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--erase-userdata", action="store_true",
+                      help="replace userdata and the active slot's boot, dtbo and vbmeta")
+    mode.add_argument("--boot-only", action="store_true",
+                      help="write boot, dtbo and vbmeta only if this exact userdata is already installed")
     args = parser.parse_args()
-    boot = args.export / "boot.img"
-    userdata = args.export / "sony-pdx213.img"
     try:
-        check_pair(boot, userdata)
-        serial = find_phone()
-        partition = check_phone(serial, boot, userdata)
-        print(f"Verified XQ-BT52 and images for userdata and {partition}", flush=True)
-        if not args.erase_userdata:
-            print("Dry run complete. No writes made.")
-            return
-        with tempfile.TemporaryDirectory(dir=args.export.parent) as temp:
-            sparse = Path(temp) / "userdata.sparse"
-            if subprocess.run(["img2simg", userdata, sparse]).returncode:
-                raise ValueError("Could not convert raw ext4 to Android sparse format")
-            if check_phone(serial, boot, userdata) != partition:
-                raise ValueError("Active slot changed")
-            flash(serial, "userdata", sparse)
-            flash(serial, partition, boot)
-        print("Both writes completed. Run fastboot reboot with only this phone attached.")
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        install(args.images, erase_userdata=args.erase_userdata, boot_only=args.boot_only)
+    except (OSError, ValueError, struct.error, subprocess.SubprocessError) as error:
         parser.error(str(error))
 
 

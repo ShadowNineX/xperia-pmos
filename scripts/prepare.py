@@ -14,6 +14,7 @@ import zipfile
 REPO = Path(__file__).resolve().parents[1]
 PACKAGES = REPO / "device/testing"
 PACKAGE_NAMES = ("device-sony-pdx213", "firmware-sony-pdx213", "linux-sony-pdx213")
+MODEM_PACKAGE = REPO / "modem/ta-service-pdx213"
 IMAGE = "SW_binaries_for_Xperia_Android_13_4.19_v4a_lena.img"
 ZIP_SHA256 = "870e5ce0e3e8ca1d254d53c3a579b070f37647021729121f7479d5f0951e4529"
 FIRMWARE = "firmware-sony-pdx213-20261226"
@@ -80,14 +81,14 @@ def stage_packages(ports: Path, firmware: Path) -> None:
         raise ValueError("Extracted firmware does not match the pinned APKBUILD")
 
     # Check all destinations before copying. Don't replace a local port.
-    packages = [PACKAGES / name for name in PACKAGE_NAMES]
+    packages = [PACKAGES / name for name in PACKAGE_NAMES] + [MODEM_PACKAGE]
     for package in packages:
-        target = destination / package.name
+        target = ports / package.relative_to(REPO)
         if target.exists() or target.is_symlink():
             raise FileExistsError(f"{target} already exists. Use a fresh checkout.")
 
     for package in packages:
-        shutil.copytree(package, destination / package.name)
+        shutil.copytree(package, ports / package.relative_to(REPO))
     shutil.copyfile(firmware, destination / "firmware-sony-pdx213" / firmware.name)
 
 

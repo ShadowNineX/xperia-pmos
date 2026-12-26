@@ -14,10 +14,10 @@ Read the user's current request, applicable `AGENTS.md` files and the [hardware 
 | Area | Start here | Check the result |
 | --- | --- | --- |
 | Fetch, stage and build | `scripts/build.sh`, `scripts/prepare.py` | Prepare a fresh Linux directory using the README. Check both upstream Git revisions and the channel. |
-| Boot | `device/testing/device-sony-pdx213/{deviceinfo,kernel-cmdline.conf,modules-initfs}` | Inspect the actual exported header, appended board and root UUID. Use `scripts/check_images.py`. |
+| Boot | `device/testing/device-sony-pdx213/{deviceinfo,kernel-cmdline.conf,modules-initfs}`, `scripts/pack.py`, `scripts/pdx213-board.dtso` | Check the export with `scripts/check_images.py`, then use `pack.check_install` on the signed set. |
 | Linux | `device/testing/linux-sony-pdx213/APKBUILD`, patches and config | Apply against a clean upstream tree. Build the kernel, modules and both DTBs. Check the packaged module release matches the kernel. |
 | Audio | `pdx213-audio.dtsi`, `pdx213-aw882xx.dtsi`, `0002-wcd937x-channel-map.patch`, `pdx213.conf` and `HiFi.conf` | Check ALSA card registration first, then mixer names, UCM resolution and real playback or capture. |
-| Modem and sensors | `20-pdx213.conf`, `pdx213-firmware.sh`, `firmware-sony-pdx213/APKBUILD` | Inspect the actual active slot, mounted files, remote processors and QMI responses. |
+| Modem and sensors | `modem/ta-service-pdx213`, `20-pdx213.conf`, `pdx213-firmware.sh`, `firmware-sony-pdx213/APKBUILD` | Inspect active slot, firmware mounts, remote processors and QMI services. Do not copy calibration data into logs. |
 | USB writes | `scripts/flash.py` | Keep the default dry run. Verify model, unlock, slot, sizes and the image pair in the same session. |
 
 Keep `device/testing` aligned with the [Nura packaging rules](https://docs.nura.eco/pmaports/main/packaging/device-categorization.html). Preserve package names and command-line keys used by upstream tools. Do not replace every occurrence of `postmarketos` with `nura`. Keep the port independent of stale worktrees and hand-edited images.
@@ -33,6 +33,7 @@ Keep `device/testing` aligned with the [Nura packaging rules](https://docs.nura.
 "$build/pmb/pmbootstrap.py" -c "$build/pmbootstrap.cfg" \
     -p "$build/ports" -w "$build/pmbootstrap" kconfig check --categories community linux-sony-pdx213
 python3 scripts/check_images.py "$build/export/boot.img" "$build/export/sony-pdx213.img"
+PYTHONPATH=scripts python3 -c 'from pathlib import Path; import sys, pack; print(pack.check_install(Path(sys.argv[1])))' "$build/images"
 ```
 
 5. A passing image check proves some structural properties only. It cannot prove the phone will boot. Stop if the target or images disagree. For an authorized installation follow the README. Keep a recoverable image pair and do not rewrite the other slot as a fallback.
@@ -40,13 +41,23 @@ python3 scripts/check_images.py "$build/export/boot.img" "$build/export/sony-pdx
 
 ## Diagnose the first failing layer
 
-Use read-only diagnostics on an authorized phone. Avoid printing subscriber or device identifiers. If USB never appears, ask for the screen state before inferring a kernel fault. A USB address alone may come from the initramfs.
+**Bootloader handoff on XQ-BT52**. This unlocked unit reports baseband `62.2.A.0.533`. Its fastboot implementation rejects the temporary boot command. Slot A reached Linux 7.4 and mounted userdata after packing the Sony Lena v0 layout with the external fixup. Check the actual command line and boot stage before changing offsets. The source pair in `export/` is an intermediate build product. Always flash the signed set from `images/`. Keep slot B intact.
+
+The [Sony Lena configuration](https://github.com/sonyxperiadev/device-sony-lena/blob/master/PlatformConfig.mk) and the user's XQ-BT52 Sailfish package agree on 4096-byte pages, kernel address `0x8000`, ramdisk `0x02000000` and tags `0x01e00000`. Compare with `python3 scripts/inspect_image.py "$build/images/boot.img" /path/to/XQ-BT52.zip`. Do not run a vendor installer for a comparison.
+
+The base DTB uses a wildcard board ID. The overlay supplies `0x1000b 0`. Keep the root phandle, `/__symbols__/pdx213_root` and matching `/__fixups__/pdx213_root` intact. The [Qualcomm reference loader](https://github.com/SHIFTPHONES/android_bootable_bootloader_edk2/blob/sos-3.x/EmbeddedPkg/Library/LibUfdt/ufdt_overlay.c#L226-L243) checks both nodes even when Linux's `fdtoverlay` accepts a path-only target. Test both. A valid local manifest alone cannot establish that the phone will boot.
+
+Repack a checked export offline with `python3 scripts/pack.py "$build/export" "$build/images"`. Add `--development` for the serial profile. The packer uses the Android tools in the native build chroot if they are missing from PATH. On an independent host, provide `mkbootimg`, `mkdtboimg`, `avbtool`, OpenSSL, device-tree-compiler and e2fsprogs. A regenerated manifest has new salts and can have a new signing key, so compare the kernel, DTBO and UUID rather than expecting identical manifest bytes.
+
+Use `--development` and direct USB serial for testing. The default release build must exclude `device-sony-pdx213-devtools-systemd` and its USB overrides. Keep build directories separate. Run `pdx213-check` on the phone for the first read-only check. The package installs it from `device/testing/device-sony-pdx213/pdx213-check.sh`. Avoid printing subscriber or device identifiers. If the console never appears, check the USB IDs and screen state before inferring a kernel fault. A USB network interface alone may come from the initramfs.
+
+The `usb-gadget.target` dependency starts `pdx213-usb-serial.service` when the controller appears. It replaces the initramfs network device (18d1:d001) with a CDC ACM function (1d6b:0104) and starts `serial-getty@ttyGS0`. Keep the console authenticated. The marker described in the README makes serial mode and Nura's USB mode manager mutually exclusive. Repeated early USB enumeration indicates a restart. Look at `journalctl -b -1 -k`, `/sys/fs/pstore` and `/var/lib/systemd/pstore`. Redact identifiers and keep raw logs out of Git.
 
 ```sh
 uname -r
 findmnt -no SOURCE,FSTYPE /
 systemctl --failed --no-pager
-systemctl is-active msm-firmware-loader rmtfs tqftpserv ModemManager
+systemctl is-active msm-firmware-loader ta-service-pdx213 rmtfs tqftpserv ModemManager
 for path in /sys/class/remoteproc/remoteproc*; do
     cat "$path/name" "$path/state"
 done
@@ -56,7 +67,7 @@ wpctl status
 ```
 
 - **No root filesystem**. Compare the raw ext4 UUID to the command line. Check UFS and PHY built-ins. The workflow produces one ext4 filesystem. Do not try to repair a failed check by editing UUIDs in the boot image.
-- **Modem watchdog or UIM failure**. Confirm that `/run/msm-firmware-loader/target/qcom/sm6350/sony/pdx213` resolves `adsp.mbn`, `cdsp.mbn`, `modem.mbn`, `wlanmdsp.mbn` and `modem_pr/mcfg/configs`. Check QRTR service discovery before UIM selection. Inspect filtered kernel events for `DOG detects stalled initialization` for at least five minutes. Wi-Fi can work while the modem is restarting. Do not claim stable telephony based on one `running` result.
+- **Modem watchdog or UIM failure**. Confirm that `/run/msm-firmware-loader/target/qcom/sm6350/sony/pdx213` resolves `adsp.mbn`, `cdsp.mbn`, `modem.mbn`, `wlanmdsp.mbn` and `modem_pr/mcfg/configs`. The [PDX213 maintainer's modem notes](https://git.erebion.eu/forgejo/erebion/pdx213-temp/src/branch/main/notes/modem.md) associate the watchdog with missing Sony TA service. Confirm the modem is on QRTR node 0, the host exposes services 227–229 and the TA partition has a read-only consumer. Never write TA or dump its contents. Check for `DOG detects stalled initialization` over at least five minutes before testing registration. Working Wi-Fi alone does not establish telephony.
 - **No audio**. Check deferred probes, ADSP, SoundWire, WCD937x and the `sm8250` ALSA driver in order. Compare actual `amixer` controls with UCM. Keep the default board free of an unconfirmed amplifier. Sony describes two parts sharing reset. Require positive hardware evidence for AW882xx at 0x34 before selecting that tree. Never drive both reset paths. Check the earpiece and jack at low volume and respect microphone privacy.
 - **No sensors**. Check active vendor mappings and the loader's `hexagonrpc` paths for DSP files and sensor configuration before changing the kernel.
 

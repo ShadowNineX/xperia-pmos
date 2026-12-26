@@ -2,6 +2,8 @@
 """Check a Nura boot image against a single ext4 userdata image before flashing."""
 
 import argparse
+from dataclasses import dataclass
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -12,6 +14,28 @@ import zlib
 PAGE = 4096
 BOOT_LIMIT = 96 * 1024 * 1024
 FDT_MAGIC = b"\xd0\x0d\xfe\xed"
+COMMON_FILES = (
+    "/usr/libexec/pdx213-firmware",
+    "/usr/bin/ta-service",
+    "/usr/lib/systemd/system/ta-service-pdx213.service",
+    "/usr/lib/systemd/system/multi-user.target.wants/ta-service-pdx213.service",
+)
+DEVELOPMENT_FILES = (
+    "/usr/bin/pdx213-check",
+    "/usr/libexec/pdx213-usb-serial",
+    "/usr/lib/systemd/system/pdx213-usb-serial.service",
+    "/usr/lib/systemd/system/usb-gadget.target.wants/pdx213-usb-serial.service",
+    "/usr/lib/systemd/system/usb-signaller.service.d/30-pdx213-usb.conf",
+    "/usr/lib/systemd/journald.conf.d/30-pdx213-journal.conf",
+)
+
+
+@dataclass(frozen=True)
+class BootPayload:
+    kernel: bytes
+    tree: bytes
+    ramdisk: bytes
+    cmdline: str
 
 
 def ext4_uuid(image: Path) -> uuid.UUID:
@@ -27,7 +51,7 @@ def ext4_uuid(image: Path) -> uuid.UUID:
     return uuid.UUID(bytes=superblock[104:120])
 
 
-def check_kernel(payload: bytes) -> None:
+def split_kernel(payload: bytes) -> tuple[bytes, bytes]:
     # Let gzip tell us where the compressed stream ends, then check the DTB.
     decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
     try:
@@ -42,56 +66,102 @@ def check_kernel(payload: bytes) -> None:
     size = struct.unpack_from(">I", dtb, 4)[0]
     if size != len(dtb) or b"sony,pdx213\0" not in dtb:
         raise ValueError("Wrong or incomplete Xperia device tree")
+    return payload[:-size], dtb
 
 
-def check_boot(boot: Path, root: uuid.UUID) -> None:
-    if boot.stat().st_size > BOOT_LIMIT:
+def parse_boot(data: bytes, root: uuid.UUID, *, lena: bool = False) -> BootPayload:
+    if len(data) > BOOT_LIMIT:
         raise ValueError("Image exceeds the Xperia boot partition")
-    data = boot.read_bytes()
     if len(data) < PAGE or data[:8] != b"ANDROID!":
         raise ValueError("Invalid Android boot image")
     kernel_size, kernel_addr, ramdisk_size, ramdisk_addr = struct.unpack_from("<4I", data, 8)
     second_size, _, tags_addr, page_size, version = struct.unpack_from("<5I", data, 24)
     if version != 0 or page_size != PAGE or second_size:
         raise ValueError("Expected header v0, 4096-byte pages and no second stage")
-    if (kernel_addr, ramdisk_addr, tags_addr) != (0x8000, 0x1000000, 0x100):
+    addresses = (0x8000, 0x2000000, 0x1e00000) if lena else (0x8000, 0x1000000, 0x100)
+    if (kernel_addr, ramdisk_addr, tags_addr) != addresses:
         raise ValueError("Unexpected kernel, ramdisk or tags load address")
     kernel_end = PAGE + kernel_size
     ramdisk_start = (kernel_end + PAGE - 1) // PAGE * PAGE
     if not ramdisk_size or ramdisk_start + ramdisk_size > len(data):
         raise ValueError("Missing or incomplete initramfs")
-    check_kernel(data[PAGE:kernel_end])
+    kernel, tree = split_kernel(data[PAGE:kernel_end])
 
     command = data[64:576].rstrip(b"\0") + data[608:1632].rstrip(b"\0")
     roots = []
-    for option in command.decode("ascii").split():
+    cmdline = command.decode("ascii")
+    for option in cmdline.split():
         name, _, value = option.partition("=")
+        if name in ("pmos.debug-shell", "pmos_debug_shell", "init", "rdinit", "rd.break"):
+            raise ValueError(f"Unexpected boot override: {name}")
         if name in ("pmos.root_uuid", "pmos_root_uuid"):
             roots.append(uuid.UUID(value))
         if name in ("pmos.boot_uuid", "pmos_boot_uuid") and value and uuid.UUID(value) != root:
             raise ValueError("Boot image expects a separate boot filesystem")
     if roots != [root] or not root.int:
         raise ValueError("Boot command line and ext4 root UUID do not match")
+    return BootPayload(kernel, tree, data[ramdisk_start:ramdisk_start + ramdisk_size], cmdline)
+
+
+def check_boot(boot: Path, root: uuid.UUID, *, lena: bool = False) -> BootPayload:
+    if boot.stat().st_size > BOOT_LIMIT:
+        raise ValueError("Image exceeds the Xperia boot partition")
+    return parse_boot(boot.read_bytes(), root, lena=lena)
+
+
+def check_filesystem(userdata: Path) -> tuple[uuid.UUID, bytes]:
+    root = ext4_uuid(userdata)
+    subprocess.run(["e2fsck", "-fn", userdata], check=True)
+    embedded = subprocess.check_output(["debugfs", "-R", "cat /boot/boot.img", userdata])
+    return root, embedded
 
 
 def check_pair(boot: Path, userdata: Path) -> uuid.UUID:
-    root = ext4_uuid(userdata)
+    root, embedded = check_filesystem(userdata)
     check_boot(boot, root)
-    subprocess.run(["e2fsck", "-fn", userdata], check=True)
     # A stale boot.img can share a UUID after rebuilding just the kernel.
-    embedded = subprocess.check_output(["debugfs", "-R", "cat /boot/boot.img", userdata])
     if embedded != boot.read_bytes():
         raise ValueError("Exported image differs from /boot/boot.img in userdata")
     return root
+
+
+def installed(userdata: Path, path: str) -> bool:
+    result = subprocess.run(
+        ["debugfs", "-R", f"stat {path}", userdata],
+        check=True, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"},
+    )
+    if result.stdout.startswith("Inode:"):
+        return True
+    if "File not found" in result.stderr:
+        return False
+    raise ValueError(f"Unable to check {path}")
+
+
+def check_development_files(userdata: Path, development: bool) -> None:
+    profile = "development" if development else "release"
+    for path in DEVELOPMENT_FILES:
+        if installed(userdata, path) != development:
+            raise ValueError(f"Incorrect {profile} image contents at {path}")
+
+
+def check_profile(userdata: Path, profile: str) -> None:
+    """Check installed files, including systemd drop-ins, in the exported image."""
+    for path in COMMON_FILES:
+        if not installed(userdata, path):
+            raise ValueError(f"Incorrect {profile} image contents at {path}")
+    check_development_files(userdata, profile == "development")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("boot", type=Path)
     parser.add_argument("userdata", type=Path)
+    parser.add_argument("--profile", choices=("release", "development"))
     args = parser.parse_args()
     try:
         root = check_pair(args.boot, args.userdata)
+        if args.profile:
+            check_profile(args.userdata, args.profile)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))
     print(f"Xperia boot header, kernel, DTB and root UUID verified ({root})")
