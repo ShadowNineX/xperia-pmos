@@ -1,0 +1,78 @@
+# Based on Nura v26.12's linux-postmarketos-qcom-sm6350 package.
+maintainer="terrace <terraceonhigh@gmail.com>"
+_flavor="sony-pdx213"
+pkgname=linux-$_flavor
+pkgver=7.4
+pkgrel=1
+pkgdesc="Linux for the Sony Xperia 10 III"
+arch="aarch64"
+url="https://kernel.org"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native pmb:kconfigcheck-community"
+makedepends="
+	bison clang clang-libclang elfutils-dev findutils flex installkernel linux-headers
+	lld llvm openssl-dev pahole perl python3 rust rust-bindgen rust-src rustfmt zstd
+"
+_sm6350="7.3.0-sm6350"
+_config="config-$_flavor.$arch"
+_board="sm6350-sony-xperia-lena-pdx213"
+source="
+	https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
+	https://github.com/sm6350-mainline/linux/archive/v$_sm6350/linux-v$_sm6350.tar.gz
+	$_config
+	0001-arm64-dts-qcom-sm6350-sony-pdx213-enable-UFS.patch
+	0002-wcd937x-channel-map.patch
+	0003-sm6350-platform.patch
+	pdx213-audio.dtsi
+	pdx213-aw882xx.dtsi
+"
+builddir="$srcdir/linux-$pkgver"
+
+prepare() {
+	# The SM6350 fork still carries the panel, PM7250B charger and gauge,
+	# mono amplifier and board description missing from vanilla 7.4.
+	local donor="$srcdir/linux-$_sm6350"
+	local dts="arch/arm64/boot/dts/qcom"
+	cp "$donor/$dts/$_board.dts" "$donor/$dts/pm7250b.dtsi" "$dts/"
+	cp "$donor/drivers/gpu/drm/panel/panel-samsung-sofef01.c" drivers/gpu/drm/panel/
+	cp "$donor/drivers/power/supply/qcom_smbx.c" "$donor/drivers/power/supply/qcom_qg.c" drivers/power/supply/
+	cp -r "$donor/sound/soc/codecs/aw882xx" sound/soc/codecs/
+	cp "$donor/include/sound/aw882xx_afe.h" include/sound/
+	default_prepare
+
+	cp "$srcdir"/pdx213-*.dtsi "$dts/"
+	printf '\n#include "pdx213-audio.dtsi"\n' >> "$dts/$_board.dts"
+	printf '#include "%s.dts"\n#include "pdx213-aw882xx.dtsi"\n' "$_board" > "$dts/$_board-aw882xx.dts"
+	printf '\ndtb-$(CONFIG_ARCH_QCOM) += %s-aw882xx.dtb\n' "$_board" >> "$dts/Makefile"
+
+	cp "$srcdir/$_config" .config
+	make ARCH=arm64 LLVM=1 olddefconfig
+	grep -qx 'CONFIG_ANDROID_BINDER_IPC_RUST=y' .config
+}
+
+build() {
+	unset LDFLAGS
+	make ARCH=arm64 LLVM=1 KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor" \
+		Image.gz modules "qcom/$_board.dtb" "qcom/$_board-aw882xx.dtb"
+}
+
+package() {
+	install -Dm644 arch/arm64/boot/Image.gz "$pkgdir/boot/vmlinuz"
+	install -Dm644 arch/arm64/boot/dts/qcom/"$_board"*.dtb -t "$pkgdir/boot/dtbs/qcom/"
+	make ARCH=arm64 LLVM=1 modules_install INSTALL_MOD_STRIP=1 \
+		INSTALL_MOD_PATH="$pkgdir/usr"
+	unlink "$pkgdir"/usr/lib/modules/*/build
+	install -Dm644 include/config/kernel.release \
+		"$pkgdir/usr/share/kernel/$_flavor/kernel.release"
+}
+
+sha512sums="
+e6fd1cdff0375b1f35ebf37804619176f9160dddaf0f971f43ce549532bdb8eceb0f6df58cd9f6ae63f63d887b53c550220d21af5fdc33416a26becf87c9cfb1  linux-7.4.tar.xz
+4964390c5bb3304ffe957f439c6fc0507597dcca6868ebc7039a481fad479d8fa1f2f13eeb98bb65e70901ea53b7f5979381b53e74433326ae60cb5542b58572  linux-v7.3.0-sm6350.tar.gz
+01f1482b14923e4ea409f8f1d121195d3481759f82287ded70119993a43f20e920ae02a7de0e2d33c85fee825784822ded0f59411f80573eb1b93f543f310d01  config-sony-pdx213.aarch64
+508ae6fc36dc410d9be63c95ba2040f903b1e7a05b23827035eeb1a63fd27580c91c51fa9f48115863b00f7f4fe2d06ee3603192eb47c0bb1ee1c07bc117bc36  0001-arm64-dts-qcom-sm6350-sony-pdx213-enable-UFS.patch
+aba34a1829112b6f1dba574727172440fb66d66f5a2134378b6fe17044addc0370499499730ab3587654b93ebfb147f69e4d9a1ae4e1650c96d8abac838c1cfb  0002-wcd937x-channel-map.patch
+1e454c2fc0e8252911595f879fc8d2f3ea14f703738ef327d64546c6ccafa56202a4a063cfd6c7975c9995729008fa7d67e7c18508e98c4fe6b3f1e0abaa9203  0003-sm6350-platform.patch
+7d4c2e7fdc85e3961436d113493473a3c3e886845374007008b2c754b4a66bf26009daba605d5ff755ba69546a7ac9e8ef93d7540179e39403b539d537c27ba0  pdx213-audio.dtsi
+44886b18822cc42696a366c99582305a6bbe3d0fa91f684ed87ce15aaa4e49378306d030c36cdbb345171aae6c27aca20761e1104de5947f0bf699e3b94d5ba3  pdx213-aw882xx.dtsi
+"

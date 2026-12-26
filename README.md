@@ -1,267 +1,84 @@
-# postmarketOS for Sony Xperia 10 III (pdx213)
+# Nura for the Sony Xperia 10 III
 
-postmarketOS device packages for the Sony Xperia 10 III (codename: pdx213, SoC: Qualcomm SM6350 / Snapdragon 690 5G).
+Build a [Nura v26.12](https://nura.eco/blog/2026/12/18/v26.12-release/) Phosh image for the **XQ-BT52** (`sony-pdx213`, Snapdragon 690 / SM6350). This is an experimental, independent port. Keep a working phone for calls.
 
-## Status
+The kernel package builds [Linux 7.4](https://www.kernel.org/) with selected Xperia drivers and board files from the [SM6350 tree](https://github.com/sm6350-mainline/linux/tree/v7.3.0-sm6350). Nura still uses the names `pmbootstrap`, `pmaports` and `postmarketos-base`. The three packages live in [device/testing](device/testing) to match Nura's [device categories](https://docs.nura.eco/pmaports/main/packaging/device-categorization.html). `testing` describes the port's support level. The build uses the stable release channel. This port requires manual kernel flashes and hasn't qualified for `community`.
 
-**Mainline postmarketOS since 2026-09-21.** Kernel `linux-postmarketos-qcom-sm6350` 7.2.0
-(the packaged [sm6350-mainline](https://github.com/sm6350-mainline/linux) tree Fairphone 4
-uses) with two local changes: `CONFIG_TOUCHSCREEN_S6SY761=m`, and a DTS patch enabling UFS
-(`kernel-patches/`). Phosh, systemd, rootfs on microSD. Full record in [FIRST-BOOT.md](FIRST-BOOT.md).
+## Hardware checklist
 
-| Feature | Status | Notes |
-|---------|--------|-------|
-| Display | **Yes** | real DRM: `msm_dpu` + `panel-samsung-sofef01` |
-| GPU | **Yes** | freedreno, OpenGL ES 3.2, Mesa 26.2 |
-| Touch | **Yes** | in-tree `s6sy761` |
-| Phosh session | **Yes** | apps launch after `apk upgrade pango` (edge skew at build time) |
-| Battery / charging | **Yes** | PM7250B charger + `qcom_qg` fuel gauge |
-| Internal storage (UFS) | **Yes** | 128 GB Micron, all partitions — needs the local DTS patch |
-| Modem (remoteproc) | **Yes** | stable once UFS gives `rmtfs` its partitions |
-| WiFi | **Yes** | WCN3990, associates, IPv4+IPv6, internet |
-| Bluetooth | Controller up | `hci0` present; pairing untested |
-| USB networking | **Yes** | NCM, macOS-native; DHCP races at boot (see FIRST-BOOT.md) |
-| Telephony (ModemManager) | **No** | `msm-modem-uim-selection` times out; QMI `uim` returns `Internal`. Next item. |
-| Audio | **No** | no sound node in the DTS |
-| Sensors | **No** | no `hexagonfs` extracted yet |
-| Camera | Untested | |
+A check mark requires a test on the current image. Earlier results help identify regressions. A successful build alone leaves the hardware box open.
 
-### History
+| Checked | Feature | Evidence or open test |
+| --- | --- | --- |
+| [x] | Fastboot | Unlocked XQ-BT52 detected over USB. |
+| [ ] | Boot and Phosh | Check lock screen, unlock, app launch and a second boot. |
+| [ ] | Display and GPU | Panel and freedreno previously worked. Check brightness and hardware rendering. |
+| [ ] | Touch | In-tree S6SY761 driver. Test edges, wake and multi-touch. |
+| [ ] | Internal UFS | Enabled in the Xperia tree. Verify root mount, capacity and stock partitions. |
+| [ ] | microSD | Test mount, read and eject. |
+| [ ] | Battery and charging | PM7250B charger and gauge included. Check temperature and charge trend. |
+| [ ] | USB networking | NCM previously worked with intermittent DHCP. Test reconnect. |
+| [ ] | Wi-Fi | WCN3990 previously connected. Test DHCP, DNS and reconnect after sleep. |
+| [ ] | Bluetooth | Controller previously appeared. Verify pairing and playback. |
+| [ ] | Modem stability | Earlier firmware restarted after about 40 seconds. Check for repeated crashes over five minutes. |
+| [ ] | SIM and mobile data | Previous UIM selection timed out. Check detection, registration and data separately. |
+| [ ] | SMS and calls | Untested. Include two-way call audio when testing with consent. |
+| [ ] | Headphones and earpiece | WCD937x and ALSA UCM routes added. Test jack switching at low volume. |
+| [ ] | Built-in and headset mics | Verify both captures and microphone selection. |
+| [ ] | Loudspeaker | Conditional AW882xx support only. FS1958 is unsupported. |
+| [ ] | Sensors | Verify vendor DSP files, accelerometer and proximity readings. |
+| [ ] | Cameras | No working camera pipeline confirmed. |
+| [ ] | Suspend and wake | Test display, network, charge and touch after wake. |
 
-- 2026-03-18: first GUI on a hybrid boot (Mobian 6.12.68 kernel + pmOS rootfs), simpledrm.
-- 2026-08-31: touch on the hybrid boot via an out-of-tree module (see [touch/](touch/)).
-- 2026-09-08: found the packaged sm6350 kernel already had everything but one kconfig flag
-  ([NEXT-STEPS.md](NEXT-STEPS.md)).
-- 2026-09-21: first mainline boot; UFS patch the same evening. The hybrid boot and the
-  module work are obsolete but kept as history.
+## Build from a clone
 
-## Pitfalls (read before you start)
+Use Linux or Ubuntu in WSL2 on x86-64. Keep the **build directory** on the Linux filesystem. The source checkout and Sony ZIP can live on Windows. The build uses a chroot, loop devices and ARM64 emulation. Allow several GB of downloads and space for two kernel source trees.
 
-This section documents every non-obvious failure we hit, in the order we hit them. Each one cost real time to diagnose.
-
-### 1. pmbootstrap does not run on macOS
-
-pmbootstrap requires `kpartx` and `losetup` (Linux-only). On Apple Silicon, it also crashes with `ValueError: Unsupported machine type 'arm64'`. You can patch `pmb/core/arch.py` to map `arm64` → `aarch64`, but it still fails on missing `kpartx`/`losetup`.
-
-**Fix:** Build on a Linux machine. We used a Bazzite desktop over SSH.
-
-### 2. pmbootstrap PyPI version is ancient
-
-`pip install pmbootstrap` gives v2.1.0 (all versions yanked). pmaports requires >= 2.3.0. The current version (3.9.0) is only available from git.
-
-**Fix:** `pip install git+https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git` — requires Python >= 3.10.
-
-### 3. APKBUILD maintainer must be RFC822
-
-`# Maintainer: username` fails with `'username' is not a valid rfc822 address`. Alpine's `abuild` requires an email address.
-
-**Fix:** `# Maintainer: username <user@example.com>`
-
-### 4. boot-deploy ignores deviceinfo (CRITICAL) — RESOLVED, and the premise was wrong
-
-**2026-09-21:** pmbootstrap 3.11 generated header v0 at base `0x00000000` and it booted. Stock Sony
-`boot.000` is header **v2** at base `0x00000000`. Neither v2 nor base 0 is the problem this pitfall
-describes; the March failures were AVB (stock `vbmeta`) rejecting unsigned images. Kept for history:
-
-As of pmbootstrap 3.9.0, `boot-deploy` generates boot.img with **header v2 and base 0x0** regardless of what `deviceinfo` says. The generated boot.img will NOT boot on pdx213.
-
-**Fix:** Extract vmlinuz + initramfs + DTB from the pmbootstrap chroot, then build boot.img manually with `mkbootimg.py`:
+1. Download [Sony Open Devices Lena v4a](https://opendevices.sony.net/file/download/software-binaries-for-aosp-android-13-0-kernel-4-19-lena-v4a) under Sony's terms. Keep the original ZIP intact. Its Android 13 / 4.19 label describes Sony's release. This port extracts GPU, IPA and amplifier files and runs Linux 7.4.
+2. Keep the phone's stock firmware partitions intact. The active slot supplies the modem, DSP, Bluetooth and vendor files. The Sony ZIP alone cannot replace a missing modem partition. See [Sony's Xperia 10 III software information](https://www.sony.de/electronics/support/mobile-phones-tablets-mobile-phones/xperia-10-iii/articles/00293761).
+3. Install host tools and build. Choose a fresh directory for each source revision. Enter your own login PIN privately when pmbootstrap prompts.
 
 ```bash
-# Gzip kernel and append DTB
-gzip -c vmlinuz > vmlinuz.gz
-cat vmlinuz.gz sm6350-sony-xperia-lena-pdx213.dtb > zImage-combined
-
-# Build boot.img with correct Sony format
-python3 mkbootimg.py \
-    --kernel zImage-combined \
-    --ramdisk initramfs \
-    --base 0x10000000 \
-    --pagesize 4096 \
-    --header_version 0 \
-    --cmdline "androidboot.hardware=qcom androidboot.usbcontroller=a600000.dwc3 \
-        lpm_levels.sleep_disabled=1 service_locator.enable=1 swiotlb=2048 rootwait \
-        pmos_boot_uuid=<UUID> pmos_root_uuid=<UUID> pmos_rootfsopts=defaults" \
-    -o boot.img
+sudo apt update
+sudo apt install git python3 openssl sudo kpartx e2fsprogs android-sdk-libsparse-utils fastboot
+git clone https://github.com/ShadowNineX/xperia-pmos.git
+cd xperia-pmos
+zip="$HOME/Downloads/SW_binaries_for_Xperia_Android_13_4.19_v4a_lena.zip"
+build="$HOME/pdx213-build"
+bash scripts/build.sh "$zip" "$build"
 ```
 
-### 5. Kernel cmdline must include partition UUIDs
+In WSL, set `zip` to `/mnt/c/Users/<Windows-user>/Downloads/SW_binaries_for_Xperia_Android_13_4.19_v4a_lena.zip`. If pmbootstrap needs direct root privileges for WSL mounts, use `sudo bash scripts/build.sh "$zip" "$build"` from the start and keep the same user for retries.
 
-Without `pmos_boot_uuid` and `pmos_root_uuid` in the cmdline, the pmOS initramfs cannot find the rootfs. The kernel boots, shows console messages, then hangs after "Btrfs loaded".
+The script fetches pmbootstrap 3.13.1 and v26.12 pmaports, verifies and stages the Sony files, builds three APKs, and exports a matching `boot.img` and raw `sony-pdx213.img`. The export directory contains symlinks. Copy both files with `cp -L` before discarding the work directory. A retry in the same directory reuses the staged sources. To include edits, choose a **new** build directory.
 
-**Fix:** Extract the UUIDs from pmbootstrap's generated (broken) boot.img:
-```bash
-python3 -c "f=open('boot.img','rb');d=f.read(4096);print(d[64:64+512].split(b'\x00')[0])"
-```
-Or run `lsblk -f` on the written SD card.
+- Set `PDX213_PREPARE_ONLY=1` to download and stage without compiling.
+- Set `PDX213_SSH=1` to enable Nura's SSH service for USB debugging on a trusted test setup. SSH is off by default in this script. Change any public test PIN with `passwd` before connecting to other networks.
+- Add `--aw882xx` only if the handset's actual speaker chip is confirmed as AW882xx at I²C address 0x34. Sony's board files also list FS1958 at 0x35 sharing the reset line. If you are unsure, use the standard build. Selecting an absent chip can prevent all audio from registering.
 
-### 6. Exported rootfs is a sparse image — RESOLVED: it was `deviceinfo_flash_sparse="true"`
+## Flash an unlocked XQ-BT52
 
-A Fairphone 4 leftover. Removed from `deviceinfo`; the export is a raw GPT image now. Kept for history:
+**Flashing destroys all Android user data and replaces the current slot's boot image.** Back up first. Keep stock recovery media for the exact model and a stable USB connection. This workflow does not unlock the phone, modify verification settings, or write the other boot slot, `super`, radio firmware or calibration partitions.
 
-`pmbootstrap export` produces an Android sparse image (magic `0xed26ff3a`). If you `dd` it directly to an SD card, you get garbage — no partition table, no filesystem.
-
-**Fix:** Unsparse before writing:
-```bash
-simg2img sony-pdx213.img sony-pdx213-raw.img
-dd if=sony-pdx213-raw.img of=/dev/sdX bs=4M status=progress
-```
-
-### 7. Default rootfs is too small for Phosh
-
-The default pmbootstrap rootfs image is ~810MB. Installing `postmarketos-ui-phosh` (791 packages, ~1GB) fills it completely. `apk add` fails with "No space left on device" and leaves the system in a broken state.
-
-**Fix:** After writing the rootfs to SD card, expand the partition before first boot:
-```bash
-echo ", +" | sfdisk --no-reread -N 2 /dev/sdX   # expand partition
-e2fsck -fy /dev/sdXp2                             # check filesystem
-resize2fs /dev/sdXp2                               # grow filesystem
-```
-
-### 8. GPU driver kills simpledrm (display goes black)
-
-The `msm_dpu` display driver is **built into the kernel** (not a module — cannot be blacklisted). It takes over `fb0` from simpledrm during boot. If the GPU fails to initialize (missing firmware), the display goes permanently black. The OS continues running (SSH still works).
-
-**What we tried:**
-- `blacklist msm` / `blacklist adreno` in `/etc/modprobe.d/` — **does not work**, driver is built-in
-- Installing `a619_gmu.bin` + `a630_sqe.fw` — driver finds them but still needs `a615_zap.mbn`
-
-### 9. GPU zap shader format matters
-
-The kernel expects the zap shader at `qcom/sm6350/sony/pdx213/a615_zap.mbn`. The Sony ODM partition has it in PIL split format (`.mdt` + `.b00` + `.b01` + `.b02`) and as a combined `.elf`.
-
-**What we tried:**
-- Copying the `.elf` as `.mbn` → `error -22` (EINVAL) — wrong format
-- Copying the split `.mdt` + `.b*` files → testing (the kernel PIL loader should handle these)
-
-The correct approach is to use `pil-squasher` to produce a proper `.mbn` from the `.mdt` + `.b*` files. This is what the FP4 firmware package does.
-
-### 10. Phone internet requires NAT on the host — or `touch/apk-proxy.py`, or just WiFi now
-
-pmOS USB networking (172.16.42.0/24) has no internet access by default. You need NAT on the host machine to install packages:
+Power off, hold Volume Up and connect USB for fastboot. On Windows, follow [Microsoft's USB passthrough instructions](https://learn.microsoft.com/windows/wsl/connect-usb). Run `usbipd list` and identify the Sony fastboot device (`0fce:0dde`). In administrator PowerShell run `usbipd bind --busid <BUSID>` once. Then run `usbipd attach --wsl --busid <BUSID>`. Reattach after a reconnect if needed.
 
 ```bash
-# On the host (Linux laptop connected to phone via USB)
-sudo sysctl net.ipv4.ip_forward=1
-sudo iptables -t nat -A POSTROUTING -s 172.16.42.0/24 -o wlp1s0 -j MASQUERADE
-
-# On the phone
-sudo ip route add default via 172.16.42.2
-echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf
+# From the repository in Linux. First check images, model, unlock, slot and sizes.
+sudo python3 scripts/flash.py "$build/export"
+# Only after the dry run succeeds and you're ready to wipe userdata.
+sudo python3 scripts/flash.py "$build/export" --erase-userdata
+# After both writes succeed, with only the target attached.
+sudo fastboot reboot
 ```
 
-### 11. `console=tty0` crashes the kernel
+The flash helper creates a temporary sparse image and transfers it in chunks. If either transfer fails, stay in fastboot, fix the error and retry the **same pair**. To return to Android, restore matching stock firmware using Sony's supported recovery tools for your device and reinitialize userdata. Switching slots alone cannot restore Android data. Keep the bootloader unlocked while custom images are installed.
 
-Adding `console=tty0` or `loglevel=7` to the kernel cmdline causes the phone to reboot immediately after loading btrfs. Without these parameters, the kernel hangs at btrfs (actually the initramfs is running but producing no visible output on the framebuffer).
+## Verify and maintain
 
-### 12. boot.img cmdline gets silently overwritten by rebuilds (CRITICAL)
+Run `python3 -m unittest discover -s tests -v` in Linux. The two optional ALSA tests need `alsa-utils` and recent `alsa-ucm-conf` files. They use a virtual card and cannot prove that the phone makes sound.
 
-When rebuilding `boot.img` with `mkbootimg.py`, the output file is overwritten in place. If you rebuild with a different cmdline (e.g. switching from UUID-based to LABEL-based root finding) and then later re-flash the same filename, you may be flashing the wrong cmdline without realizing it.
+On the phone, check `uname -r`, `systemctl --failed`, `cat /proc/asound/cards`, `alsaucm listcards` and `wpctl status`. Test audio at low volume. Watch for modem restarts for five minutes before checking SIM registration. A running Wi-Fi connection alone doesn't prove the modem is stable.
 
-**What happened to us:** We rebuilt `boot-pmos-full.img` multiple times during debugging — once with UUID-based cmdline (which worked), then with LABEL-based cmdline (which doesn't work). We then spent hours reflashing `boot-pmos-full.img` thinking it was the working version. Every boot hung at "Btrfs loaded" and we blamed the rootfs, the firmware, the initramfs — everything except the cmdline.
+Kernel updates currently require a matched boot image. Do not mix builds or reflash userdata to perform a routine upgrade. AI agents working on the repo should read [docs/ai/README.md](docs/ai/README.md).
 
-**Symptoms:** Kernel boots, shows console messages, hangs after "Btrfs loaded". USB networking comes up (ping 172.16.42.1 works) but SSH is refused. The initramfs is stuck searching for a rootfs it can't find.
-
-**The cmdline that works:**
-```
-pmos_boot_uuid=<UUID> pmos_root_uuid=<UUID>
-```
-
-**The cmdline that does NOT work:**
-```
-pmos_boot=LABEL=pmOS_i_boot pmos_root=LABEL=pmOS_root
-```
-
-The pmOS initramfs does not understand `pmos_boot`/`pmos_root` — it only looks for `pmos_boot_uuid`/`pmos_root_uuid`.
-
-**Prevention:** Always verify the cmdline in a boot.img before flashing:
-```bash
-python3 -c "f=open('boot.img','rb');d=f.read(4096);print(d[64:64+512].split(b'\x00')[0])"
-```
-
-## Hybrid boot (workaround for DSI PLL failure)
-
-Until the pmOS kernel's DSI PLL issue is fixed, use the Mobian 6.12.68 kernel with the pmOS rootfs:
-
-```bash
-# Combine Mobian kernel (gzip) + Mobian patched DTB
-cat build/zImage-raw build/device-patched.dtb > build/zImage-hybrid
-
-# Build boot.img with pmOS initramfs
-python3 mkbootimg.py \
-    --kernel build/zImage-hybrid \
-    --ramdisk build/initramfs-pmos \
-    --base 0x10000000 --pagesize 4096 --header_version 0 \
-    --cmdline "androidboot.hardware=qcom androidboot.usbcontroller=a600000.dwc3 \
-        lpm_levels.sleep_disabled=1 service_locator.enable=1 swiotlb=2048 rootwait \
-        pmos_boot_uuid=ae80e9bb-014b-4271-838e-812e4f53e292 \
-        pmos_root_uuid=9a28e679-600d-4b47-9a63-1d638c624286 \
-        pmos_rootfsopts=defaults" \
-    -o build/boot-pmos-hybrid.img
-```
-
-Key files:
-- `build/zImage-raw` — Mobian 6.12.68 kernel (gzip, from Mobian weekly SM6350 image)
-- `build/device-patched.dtb` — DTB with WiFi, rmtfs, remoteproc, UFS patches
-- `build/initramfs-pmos` — pmOS initramfs (from pmbootstrap build)
-
-The Mobian kernel has `CONFIG_DRM_MSM=m` (module) so simpledrm keeps the bootloader framebuffer alive. The pmOS kernel has it built-in, which kills simpledrm when the DSI PLL fails.
-
-**Trade-off**: Display works, but kernel modules from pmOS rootfs (6.19.0) won't load on the 6.12.68 kernel. Touch, WiFi, modem are all modules and won't work until matching 6.12.68 modules are installed.
-
-## Boot format
-
-Verified 2026-09-21 by booting: header **v0**, base **`0x00000000`** (`kernel_addr 0x8000`,
-`ramdisk 0x1000000`, `tags 0x100`), page size 4096, **gzip** kernel with appended DTB — i.e.
-exactly what pmbootstrap generates from the current `deviceinfo`. Stock Sony ships header v2 at the
-same base with a raw kernel. The earlier belief that base `0x10000000` and header v0 were required
-came from Mobian's image, which the hybrid boot inherited; "device is corrupt" was AVB, disabled
-since 2026-08 on all four `vbmeta` partitions.
-
-`paircheck-bootimg.py boot.img rootfs.img` checks header fields and that the cmdline's
-`pmos_root_uuid`/`pmos_boot_uuid` match the rootfs image. `splice-dtb.py` swaps only the DTB in an
-existing image for DTB-only kernel changes.
-
-## Packages
-
-### device-sony-pdx213
-
-Device package based on Fairphone 4 (same SoC), on the shared `linux-postmarketos-qcom-sm6350` kernel. Cmdline lives in `kernel-cmdline.conf` (the `deviceinfo_kernel_cmdline*` fields are schema-obsolete). **Local only** — postmarketOS's AI policy forbids submitting this work.
-
-### firmware-sony-pdx213
-
-Proprietary firmware extracted from Sony Open Devices binaries (`SW_binaries_for_Xperia_Android_13_4.19_v1b_lena.zip`).
-
-**TODO:** Host firmware blobs (similar to [FairBlobs/FP4-firmware](https://github.com/FairBlobs/FP4-firmware)) so pmbootstrap can fetch them automatically.
-
-## Building
-
-```bash
-# Clone pmaports and add these packages
-cp -r device-sony-pdx213/ /path/to/pmaports/device/testing/
-cp -r firmware-sony-pdx213/ /path/to/pmaports/device/testing/
-
-# Build with pmbootstrap (must run on Linux, not macOS)
-pmbootstrap init          # select sony-pdx213, console, edge
-pmbootstrap install
-pmbootstrap export
-
-# Then manually rebuild boot.img (see Pitfall #4 above)
-```
-
-## Firmware extraction
-
-Firmware source files:
-1. `SW_binaries_for_Xperia_Android_13_4.19_v1b_lena.zip` from [Sony Open Devices](https://developer.sony.com/open-source/aosp-on-xperia-open-devices)
-2. Stock firmware `XQ-BT52_EE UK_62.1.A.0.675.zip`
-
-The ODM partition image inside the SW_binaries zip is a sparse ext2 filesystem. Unsparse it with `simg2img`, then mount to extract firmware. Key files:
-- `a615_zap.mdt` + `.b*` → needs `pil-squasher` → `a615_zap.mbn` (GPU zap shader)
-- `a619_gmu.bin` (GPU GMU firmware — also in generic `firmware-qcom-adreno-a630`)
-- ADSP, CDSP, modem, venus, WLAN firmware in the same location
-
-## Related
-
-- [xperia-mobian](https://github.com/terraceonhigh/xperia-mobian) — Mobian (Debian) port for the same device, used as the testbed for all hardware bring-up
-- [sm6350-mainline](https://github.com/sm6350-mainline/linux) — Upstream mainline kernel with SM6350 support
-- [pmaports MR !5472](https://gitlab.com/postmarketOS/pmaports/-/merge_requests/5472) — Original pmOS MR for pdx213
+Keep Sony binaries, generated images, local credentials, signing keys and unredacted device logs outside Git.

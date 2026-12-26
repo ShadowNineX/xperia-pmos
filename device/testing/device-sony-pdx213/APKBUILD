@@ -1,0 +1,65 @@
+maintainer="terrace <terraceonhigh@gmail.com>"
+pkgname=device-sony-pdx213
+pkgdesc="Sony Xperia 10 III"
+pkgver=2
+pkgrel=1
+url="https://nura.eco"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	alsa-ucm-conf
+	alsa-utils
+	android-tools-mkbootimg
+	firmware-qcom-adreno-a630-sqe
+	firmware-sony-pdx213
+	hexagonrpcd>=0.3.2-r3
+	linux-firmware-ath10k
+	linux-sony-pdx213
+	make-dynpart-mappings
+	msm-firmware-loader
+	msm-firmware-loader-hexagonrpcd
+	postmarketos-base
+	qrtr
+	soc-qcom
+	soc-qcom-modem
+	soc-qcom-qbootctl
+"
+makedepends="devicepkg-dev"
+subpackages="$pkgname-systemd"
+source="
+	deviceinfo
+	kernel-cmdline.conf
+	modules-initfs
+	HiFi.conf
+	pdx213.conf
+	pdx213-firmware.sh
+	20-pdx213.conf
+"
+
+build() {
+	devicepkg_build "$startdir" "$pkgname"
+}
+
+package() {
+	devicepkg_package "$startdir" "$pkgname"
+
+	local ucm="$pkgdir/usr/share/alsa/ucm2"
+	install -Dm644 "$srcdir"/HiFi.conf "$srcdir"/pdx213.conf -t "$ucm/Sony/pdx213/"
+	mkdir -p "$ucm/conf.d/sm8250"
+	ln -s ../../Sony/pdx213/pdx213.conf "$ucm/conf.d/sm8250/Sony Xperia 10 III.conf"
+
+	install -Dm755 "$srcdir"/pdx213-firmware.sh "$pkgdir/usr/libexec/pdx213-firmware"
+	install -Dm644 "$srcdir"/20-pdx213.conf \
+		-t "$pkgdir/usr/lib/systemd/system/msm-firmware-loader.service.d/"
+}
+
+sha512sums="
+1776dd65bb24a568d29cf242efb863fd75ee2415e019cf6daac496e45977e068810fc9a2379c7584593376b509ac0bafbf329bae87db054f6e6f08cc86b673a5  deviceinfo
+694815845f976f60f932458d05c4d0061b6f82b75d562bae6dc17f9758e382a1ec76f259f89b9279a19a478b7fbe4dc974a1600024537248c669bdaf36ec45eb  kernel-cmdline.conf
+969c6b52bca4cefe5c2fc6347542fe5f5269883f11d454b5e07c504a628de3c84d5deddf2f78009d081fca376c5c1173bb263778259599bd698a8934cc3da4b3  modules-initfs
+19c7d8579b0390e2324bd8880732bcec8609473df8bdf65aed7d2d36f1ed45d267a71efe1f8531a53907a405f3ac815a2cfa792fc8f1e374c2d9246c40eac84e  HiFi.conf
+e2f3db6e8f37db8747d82f8e4f9ed99e4b20bc03589d41fdebe48d95d7a049588164ed2562f523108e2e75b7324e89468975a37cbb4c54272926a6857336c220  pdx213.conf
+b57745e908571b5a55e6eabaa0029c1d4a6a63eff890ab5ce591235b3a30a18cf2ba560d56c4d480ecdc8b6d6df028acdf832d6f9155f61b535d12543978ce35  pdx213-firmware.sh
+fbd8b71ab2aaf17bd43735225a00bc94603147aa5a0873abda2142bf4299a70a2cc2d76bc2e468fe4f12055cc1c8d8e930cd4051b3a1a1fac04865a50453d78c  20-pdx213.conf
+"
