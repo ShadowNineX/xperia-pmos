@@ -15,19 +15,21 @@ Checks describe tests on a real XQ-BT52 using the development image with AW882xx
 | [x] | Fastboot | Unlocked XQ-BT52 detected over USB. |
 | [x] | Fastboot transfers | Verified writes to userdata and the slot A boot set. |
 | [x] | Linux startup | A signed Lena boot set passed the Sony warning. The phone journal records Linux 7.4 and systemd. |
-| [ ] | Stability | A modem `uim_2` watchdog failure preceded reboots after 7–10 minutes without a SIM. |
+| [ ] | Stability | A modem `uim_2` watchdog failure preceded reboots after 3–10 minutes without a SIM. The larger QRTR buffers did not prevent it. |
 | [x] | Phosh | Lock screen, unlock and Settings tested. |
-| [ ] | Nura boot logo | Plymouth detected the display but the logo was missing. Check the display handoff on a cold boot. |
+| [x] | Processor | Settings → About showed Qualcomm Snapdragon 690 (SM6350). All eight cores reported the model. |
+| [ ] | Nura boot logo | The green logo appeared during a manual Plymouth replay on tty2. Startup stayed black on r16. |
 | [x] | Display and GPU | 1080×2520. Phoc logged Freedreno FD619, OpenGL ES 3.2 and Mesa 26.3.2. GPU execution counters increased. |
 | [ ] | Hardware video decoding | Test separately from desktop rendering. |
-| [x] | Touch and feedback | S6SY761 touch, unlock, typing and stronger key vibration confirmed. |
-| [ ] | Side button | App picker tested with emulation. Verify an actual button press launches the chosen app. |
+| [x] | Touch and feedback | Unlock, typing and stronger vibration confirmed. The S6SY761 had intermittent I²C timeouts during one r16 startup. |
+| [ ] | Side button | Camera shortcut confirmed on the phone. Remap and Unassigned passed in emulation. Verify a physical press. |
 | [x] | Internal UFS | The ext4 root mounted read-write and grew to 101.1 GiB. |
 | [ ] | microSD | Test mount, read and eject. |
 | [x] | Battery display | Charging state and percentage agreed with UPower in Settings. Capacity is a voltage estimate. |
 | [ ] | Battery accuracy | Verify discharge, temperature accuracy and full-charge behavior over a cycle. |
 | [x] | USB serial | Authenticated login with the Windows USB serial driver on the development image. |
 | [ ] | USB networking | Test Nura's regular USB profile separately. |
+| [ ] | USB file transfer | Selecting File Transfer in Settings exposed both MTP and serial on Windows. Verify an actual file transfer. |
 | [x] | Wi-Fi | Connected in Phosh. Reconnect after sleep still needs testing. |
 | [ ] | Bluetooth | Controller previously appeared. Verify pairing and playback. |
 | [x] | Modem detection | ModemManager saw the modem, reported the empty tray and exposed location capabilities. |
@@ -38,16 +40,16 @@ Checks describe tests on a real XQ-BT52 using the development image with AW882xx
 | [ ] | Built-in and headset mics | Verify both captures and microphone selection. |
 | [x] | Amplifier identification | Sony's recovery kernel detected AW882xx at 0x34 on the test phone. The 0x35 probe failed. |
 | [x] | Mono loudspeaker | Bottom speaker heard on AW882xx. FS1958 remains unsupported. |
-| [ ] | Enhanced Sound | Both playback devices ran simultaneously. Verify audible separation, swap and dual mono. |
+| [ ] | Enhanced Sound | Both sample counters advanced in stereo, reversed stereo and dual mono after reopening the receiver. The listener still reported quiet output. Verify audible separation and volume. |
 | [x] | Rotation and light | Confirmed portrait and landscape after axis correction. Live lux and proximity readings returned. |
 | [ ] | Compass and GPS | Magnetometer and compass returned values. Heading accuracy and a satellite fix are unverified. |
 | [ ] | NFC | NXP controller enumerated as `nfc0` and powered on and off. A real tag still needs testing. |
-| [ ] | Cameras | No working camera pipeline confirmed. |
+| [ ] | Cameras | Camera opens but reports no camera. The sensor drivers and board connections are incomplete. |
 | [ ] | Suspend and wake | Test display, network, charge and touch after wake. |
 
 ## Xperia controls
 
-- Open **Side Button** and choose an app. Press the lower right button while unlocked. Choose **Unassigned** to remove the shortcut. Other custom shortcuts stay in place.
+- The lower right button opens **Camera** by default on a fresh Phosh account. Camera preview is still unavailable. Open **Side Button** to choose another app or **Unassigned**. Shortcuts work while unlocked. The default leaves existing user shortcuts alone.
 - On the AW882xx build, select the phone loudspeaker in **Settings → Sound**, then open **Enhanced Sound**. Start at low volume with the phone away from your ear. **Stereo** sends left to the earpiece and right to the bottom speaker. **Reversed stereo** swaps those channels. **Dual mono** sends the average of both channels to each output. **Bottom speaker** returns to the normal mono output.
 - The **Voice Call** profile excludes paired playback. Nura's call service prefers a connected wired headset or the earpiece for calls and selects the normal media profile afterwards. Select Enhanced Sound again after a call if needed.
 - Toggle rotation lock in Phosh quick settings. For light and proximity checks, use `monitor-sensor --light --accel --proximity` on the phone.
@@ -88,6 +90,15 @@ bash scripts/build.sh "$zip" "$build" --development
 - Set `PDX213_PREPARE_ONLY=1` to download and stage without compiling.
 - Add `--aw882xx` only if the handset's actual speaker chip is confirmed as AW882xx at I²C address 0x34. Sony's board files also list FS1958 at 0x35 sharing the reset line. If you are unsure, use the standard build. Selecting an absent chip can prevent all audio from registering.
 
+To reproduce the tested development variant on a confirmed AW882xx handset, start from a new path and use both flags.
+
+```bash
+build="$HOME/pdx213-aw-development"
+bash scripts/build.sh "$zip" "$build" --development --aw882xx
+```
+
+For regular use on this hardware, omit `--development` and use a separate build directory. This keeps the amplifier and excludes test tools.
+
 ## Fastboot checks and experimental installation
 
 **A full flash destroys all user data and replaces boot, dtbo and vbmeta on the active slot.** Back up first. Keep stock recovery media for the exact model and a stable USB connection. The helper leaves the bootloader lock, verification settings, other slot, calibration and radio partitions alone.
@@ -99,7 +110,7 @@ Power off, hold Volume Up and connect USB for fastboot. On Windows, follow [Micr
 sudo python3 scripts/flash.py "$build/images"
 ```
 
-For a full install on the spare phone, add `--erase-userdata` to the dry run. The helper writes userdata in sparse chunks, then writes the three signed boot files. If any transfer fails, stay in fastboot and inspect the error. After all writes succeed, run `sudo fastboot reboot` with only the target phone attached.
+For a full install on the spare phone, add `--erase-userdata` to the dry run. The helper writes userdata in sparse chunks, then writes the three signed boot files. If the same slot still carries an unbootable flag, the helper [reactivates that slot](https://source.android.com/docs/core/ota/ab/ab_implement) and checks the result. If any transfer or check fails, stay in fastboot and inspect the error. After all writes succeed, run `sudo fastboot reboot` with only the target phone attached.
 
 Use `--boot-only` only for an existing installation of **that exact userdata image**. Fastboot cannot read back the installed UUID. New builds usually generate a new UUID and may contain different modules. A boot-only update cannot install new packages. Never flash the raw image from `export/` directly.
 
@@ -107,13 +118,15 @@ If Sony rejects the boot, record the exact message and query `fastboot getvar cu
 
 ## Direct USB console for development
 
-The development image exposes a USB CDC ACM login prompt once Linux reaches userspace. Keep the cable connected after reboot. The fastboot connection drops and the phone reappears as a different USB device. Use Windows directly for the new COM port. Leave the serial device on Windows if you're building in WSL.
+The development image adds a USB CDC ACM login to Nura’s developer, file transfer (MTP) and tethering modes. Choose the mode in Settings. Charging only turns off data, including the console. Switching modes disconnects an open terminal and may change its port number. Reconnect after the phone reappears.
+
+Keep the cable connected after reboot. Fastboot drops and Windows detects a different USB device. Leave that device on Windows when building in WSL.
 
 - On Windows, run `pwsh -File scripts/console.ps1`. The script waits for one matching device. Press Ctrl+] to disconnect.
 - On Linux, run `tio /dev/ttyACM0` with the correct port, or use another terminal at 115200 baud.
 - Press Enter and sign in as `user` with the PIN chosen during the build. Run `pdx213-check` for a read-only report. Use `passwd` to change any public test PIN before joining a network.
 
-The USB console is independent of Wi-Fi, DHCP and the graphical session. It cannot show bootloader logs or very early kernel failures. To switch to Nura's regular USB modes, run `sudo touch /etc/pdx213-use-nura-usb` on the phone and reboot. To switch back, remove that marker in the phone's terminal and reboot.
+The console works without Wi-Fi or DHCP. It cannot show bootloader logs or very early kernel failures. To opt out of the extra serial interface on a development image, run `sudo touch /etc/pdx213-use-nura-usb` on the phone and reboot. Remove that marker in the phone's terminal and reboot to restore it. Release images have no console hooks.
 
 ## Verify and maintain
 

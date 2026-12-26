@@ -3,7 +3,7 @@ maintainer="terrace <terraceonhigh@gmail.com>"
 _flavor="sony-pdx213"
 pkgname=linux-$_flavor
 pkgver=7.4
-pkgrel=9
+pkgrel=10
 pkgdesc="Linux for the Sony Xperia 10 III"
 arch="aarch64"
 url="https://kernel.org"
@@ -28,6 +28,7 @@ source="
 	0006-pm7250b-battery-status.patch
 	0007-pdx213-cpu-model.patch
 	0008-sofef01-startup.patch
+	0009-pdx213-panel-power.patch
 	pdx213-input.dtsi
 	pdx213-modem.dtsi
 	pdx213-audio.dtsi
@@ -87,6 +88,7 @@ b25807783c6eaab8eaf0972b0cff51cb51849398169050989108ce2cc526c5a95d6231081189a079
 6d03cb612aa74c333ff194205038eeac814f862467a316e067eac0c8e18382606ff85c9ddb668c4333a9ef5e570ba31ab661d387552a1605e798c00cae38ef08  0006-pm7250b-battery-status.patch
 0324c3a056bb2c2520548ab7bd233e64446268119643714749d881f940496a0d674f88841229212e86a2a03fa3f4f4f05a5ac8bcce2f84f6cbd03c0237124dba  0007-pdx213-cpu-model.patch
 ef4e29c7c52d587c04a43ed4a46abab3a26f7cbbef86db7a239776e83f489433b81bae647801a559a58318ba7ed26d068cd661aa5d11b4bbbd3158f04a09e2f6  0008-sofef01-startup.patch
+95be54c5bee818b301c3a6b4eb2b97831e845d381d9aa27f3758bac7c9111f9c310630d798fec75f8c93860d967895b96f86a12b4a83c782489441c61053db39  0009-pdx213-panel-power.patch
 b39c416cb3f6fe5becab7fc461dddf19b079a1c7a159f7e2f026f57c6f534136e0981d180d5a0f870d538cff53f9d58791da1345e3ec8fab905df73718240408  pdx213-input.dtsi
 cf134c74a86a0ee77af8291cecef9aeb0d9cb5d1d8cd7998ee560b45315f0caaa74639aa1b15779e42b4e67c2b6bbcb077438cdb48e7ab67a3d4570d107a23e3  pdx213-modem.dtsi
 549289fb49e229e88dae93c28ae17e5dacb825e32b9bd161be296a16e5d70b51c8b8da17bca92b2c36d9b35a621e93b34abb9717a29adf4001f1831839cf48b8  pdx213-audio.dtsi

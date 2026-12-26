@@ -48,6 +48,15 @@ busctl --system --no-pager introspect net.hadess.SensorProxy /net/hadess/SensorP
 grep -E '^POWER_SUPPLY_(STATUS|CAPACITY|VOLTAGE_NOW|CURRENT_NOW)=' \
 	/sys/class/power_supply/qcom_qg/uevent
 
+echo "Camera interfaces"
+found=no
+for node in /sys/class/video4linux/*; do
+	[ -r "$node/name" ] || continue
+	printf '%s %s\n' "${node##*/}" "$(cat "$node/name")"
+	found=yes
+done
+[ "$found" = yes ] || echo "No V4L2 devices registered"
+
 echo "Audio"
 cat /proc/asound/cards /proc/asound/pcm
 alsaucm listcards
