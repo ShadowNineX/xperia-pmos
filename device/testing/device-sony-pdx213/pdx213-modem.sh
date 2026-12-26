@@ -4,8 +4,8 @@
 set -eu
 export LC_ALL=C
 
-wwan_enabled() {
-	[ "$(nmcli -t -f WWAN,WWAN-HW radio)" = enabled:enabled ]
+radio_state() {
+	nmcli -t -f WWAN,WWAN-HW radio
 }
 
 mode() {
@@ -13,14 +13,26 @@ mode() {
 		sed -n "s/^[[:space:]]*Mode: '\([^']*\)'.*/\1/p"
 }
 
-# Let ModemManager finish probing. Only recover a persistent shutdown state,
-# once per boot, with the current network policy checked immediately before it.
-sleep 5
-wwan_enabled || exit 0
+# With an empty tray, ModemManager can spend a minute probing both slots.
+# Only wait for missing hardware. Stop immediately on either disabled switch.
+attempt=0
+while :; do
+	sleep 5
+	case "$(radio_state)" in
+		enabled:enabled) break ;;
+		enabled:missing)
+			attempt=$((attempt + 1))
+			[ "$attempt" -lt 18 ] || exit 0
+			;;
+		*) exit 0 ;;
+	esac
+done
+
+# Only recover a persistent shutdown state once, after rechecking policy.
 [ "$(mode)" = shutting-down ] || exit 0
 sleep 5
 [ "$(mode)" = shutting-down ] || exit 0
-wwan_enabled || exit 0
+[ "$(radio_state)" = enabled:enabled ] || exit 0
 echo "pdx213: WWAN enabled but modem still shutting down, requesting online mode"
 timeout 8 qmicli -p -d qrtr://0 --dms-set-operating-mode=online
 [ "$(mode)" = online ]

@@ -17,11 +17,12 @@ for option in "${@:3}"; do
         --development)
             profile=development
             install_options=(--add device-sony-pdx213-devtools-systemd)
-            pack_options=(--development)
+            pack_options+=(--development)
             ;;
         --aw882xx)
             board=aw882xx
             prepare_options=(--aw882xx)
+            pack_options+=(--aw882xx)
             ;;
         *) echo "Unknown option: $option" >&2; exit 2 ;;
     esac

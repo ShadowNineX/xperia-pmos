@@ -57,6 +57,20 @@ def flash(serial: str, partition: str, image: Path) -> None:
         raise ValueError(f"Failed to write {partition}. Stay in fastboot and inspect the error.")
 
 
+def check_written_slot(serial: str, slot: str) -> None:
+    """Clear a stale unbootable flag only after writing the entire boot set."""
+    if getvar(serial, "current-slot") != slot:
+        raise ValueError("Active slot changed after flashing. Stay in fastboot.")
+    flag = f"slot-unbootable:{slot}"
+    if getvar(serial, flag) == "yes":
+        print(f"Reactivating freshly written slot {slot}", flush=True)
+        command = ["fastboot", "-s", serial, "set_active", slot]
+        if subprocess.run(command, timeout=15).returncode:
+            raise ValueError("Failed to reactivate the written slot. Stay in fastboot.")
+    if getvar(serial, "current-slot") != slot or getvar(serial, flag) != "no":
+        raise ValueError("Cannot confirm bootable slot. Stay in fastboot.")
+
+
 def install(images: Path, *, erase_userdata: bool = False, boot_only: bool = False) -> None:
     if erase_userdata and boot_only:
         raise ValueError("Choose only one flash mode")
@@ -79,6 +93,7 @@ def install(images: Path, *, erase_userdata: bool = False, boot_only: bool = Fal
             flash(serial, "userdata", sparse)
         for part in PARTITIONS:
             flash(serial, f"{part}_{slot}", images / f"{part}.img")
+    check_written_slot(serial, slot)
     print(f"Slot {slot} written. With only this phone connected, run fastboot reboot.")
 
 

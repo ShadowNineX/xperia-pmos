@@ -44,6 +44,15 @@ esac
     def test_recovers_stalled_shutdown_once(self):
         self.assertEqual(self.run_policy(["shutting-down", "shutting-down", "online"]), ["online"])
 
+    def test_wait_for_modemmanager_to_finish_empty_tray_probe(self):
+        modes = ["shutting-down", "shutting-down", "online"]
+        missing = ["enabled:missing"]
+        ready = ["enabled:enabled"] * 2
+        self.assertEqual(self.run_policy(modes, missing * 10 + ready), ["online"])
+        self.assertEqual(self.run_policy(modes, missing * 18 + ready), [])
+        self.assertEqual(self.run_policy(modes, missing + ["disabled:missing"] + ready), [])
+        self.assertEqual(self.run_policy(modes, ready[:1] + missing + ready), [])
+
     def test_leave_normal_and_intentional_modes_alone(self):
         for state in ("online", "offline", "low-power", "persistent-low-power", "unknown", ""):
             with self.subTest(state=state):

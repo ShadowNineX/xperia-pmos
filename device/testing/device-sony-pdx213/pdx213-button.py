@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Configure the Xperia action key through Phosh's GNOME shortcut service."""
 
+import sys
+
 import gi
 
 from gi.repository import Gio, GLib
@@ -9,6 +11,11 @@ from gi.repository import Gio, GLib
 MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
 SHORTCUTS = "custom-keybindings"
 PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/pdx213/"
+CAMERA = "org.gnome.Snapshot.desktop"
+
+
+def launch_command(desktop_id):
+    return "gtk-launch -- " + GLib.shell_quote(desktop_id)
 
 
 class SideButton:
@@ -20,6 +27,14 @@ class SideButton:
         if PATH in self.settings.get_strv(SHORTCUTS):
             return self.shortcut.get_string("command")
         return ""
+
+    def apply_default(self):
+        # An empty user value means the user picked Unassigned. Do not
+        # replace that choice or any shortcuts already configured in Phosh.
+        if self.settings.get_user_value(SHORTCUTS) is not None:
+            return
+        if not self.settings.get_strv(SHORTCUTS) and Gio.DesktopAppInfo.new(CAMERA):
+            self.assign(launch_command(CAMERA))
 
     def assign(self, command):
         # Read on each edit so shortcuts created in Settings are preserved.
@@ -50,7 +65,7 @@ def choices():
         if not desktop_id or desktop_id == "pdx213-button.desktop" or not app.should_show():
             continue
         # Let the desktop launcher resolve the app, including Flatpak exports.
-        command = "gtk-launch -- " + GLib.shell_quote(desktop_id)
+        command = launch_command(desktop_id)
         yield app.get_display_name(), command, app.get_icon()
 
 
@@ -107,4 +122,7 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if sys.argv[1:] == ["--apply-default"]:
+        SideButton().apply_default()
+    else:
+        raise SystemExit(main())

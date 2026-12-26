@@ -3,7 +3,7 @@ maintainer="terrace <terraceonhigh@gmail.com>"
 _flavor="sony-pdx213"
 pkgname=linux-$_flavor
 pkgver=7.4
-pkgrel=8
+pkgrel=9
 pkgdesc="Linux for the Sony Xperia 10 III"
 arch="aarch64"
 url="https://kernel.org"
@@ -27,7 +27,9 @@ source="
 	0005-wcd937x-mode-indices.patch
 	0006-pm7250b-battery-status.patch
 	0007-pdx213-cpu-model.patch
+	0008-sofef01-startup.patch
 	pdx213-input.dtsi
+	pdx213-modem.dtsi
 	pdx213-audio.dtsi
 	pdx213-aw882xx.dtsi
 "
@@ -46,7 +48,7 @@ prepare() {
 	default_prepare
 
 	cp "$srcdir"/pdx213-*.dtsi "$dts/"
-	printf '\n#include "pdx213-input.dtsi"\n#include "pdx213-audio.dtsi"\n' >> "$dts/$_board.dts"
+	printf '\n#include "%s"\n' pdx213-input.dtsi pdx213-modem.dtsi pdx213-audio.dtsi >> "$dts/$_board.dts"
 	printf '#include "%s.dts"\n#include "pdx213-aw882xx.dtsi"\n' "$_board" > "$dts/$_board-aw882xx.dts"
 	printf '\ndtb-$(CONFIG_ARCH_QCOM) += %s-aw882xx.dtb\n' "$_board" >> "$dts/Makefile"
 
@@ -76,7 +78,7 @@ package() {
 sha512sums="
 e6fd1cdff0375b1f35ebf37804619176f9160dddaf0f971f43ce549532bdb8eceb0f6df58cd9f6ae63f63d887b53c550220d21af5fdc33416a26becf87c9cfb1  linux-7.4.tar.xz
 4964390c5bb3304ffe957f439c6fc0507597dcca6868ebc7039a481fad479d8fa1f2f13eeb98bb65e70901ea53b7f5979381b53e74433326ae60cb5542b58572  linux-v7.3.0-sm6350.tar.gz
-2514a0942077f37f22e23dede4e878d3d95200c562efbb9699aa299651f463ea4f9a77ecd70ba087671c6765718cf2e79b590d4ddd3a42aecc385e127fc624c2  config-sony-pdx213.aarch64
+a8203d8376ec7075f47308113d61284783d7a4be76623b92896be2ddcd0bcc40b8375152f3d429e113f59ca780fdebaad8df4411d3ebe73bc3a6b9d4926d4a5b  config-sony-pdx213.aarch64
 508ae6fc36dc410d9be63c95ba2040f903b1e7a05b23827035eeb1a63fd27580c91c51fa9f48115863b00f7f4fe2d06ee3603192eb47c0bb1ee1c07bc117bc36  0001-arm64-dts-qcom-sm6350-sony-pdx213-enable-UFS.patch
 aba34a1829112b6f1dba574727172440fb66d66f5a2134378b6fe17044addc0370499499730ab3587654b93ebfb147f69e4d9a1ae4e1650c96d8abac838c1cfb  0002-wcd937x-channel-map.patch
 1e454c2fc0e8252911595f879fc8d2f3ea14f703738ef327d64546c6ccafa56202a4a063cfd6c7975c9995729008fa7d67e7c18508e98c4fe6b3f1e0abaa9203  0003-sm6350-platform.patch
@@ -84,7 +86,9 @@ aba34a1829112b6f1dba574727172440fb66d66f5a2134378b6fe17044addc0370499499730ab358
 b25807783c6eaab8eaf0972b0cff51cb51849398169050989108ce2cc526c5a95d6231081189a0798ad5094b7d17de84491c2cdccff2e323340549a836b2dea2  0005-wcd937x-mode-indices.patch
 6d03cb612aa74c333ff194205038eeac814f862467a316e067eac0c8e18382606ff85c9ddb668c4333a9ef5e570ba31ab661d387552a1605e798c00cae38ef08  0006-pm7250b-battery-status.patch
 0324c3a056bb2c2520548ab7bd233e64446268119643714749d881f940496a0d674f88841229212e86a2a03fa3f4f4f05a5ac8bcce2f84f6cbd03c0237124dba  0007-pdx213-cpu-model.patch
+ef4e29c7c52d587c04a43ed4a46abab3a26f7cbbef86db7a239776e83f489433b81bae647801a559a58318ba7ed26d068cd661aa5d11b4bbbd3158f04a09e2f6  0008-sofef01-startup.patch
 b39c416cb3f6fe5becab7fc461dddf19b079a1c7a159f7e2f026f57c6f534136e0981d180d5a0f870d538cff53f9d58791da1345e3ec8fab905df73718240408  pdx213-input.dtsi
+cf134c74a86a0ee77af8291cecef9aeb0d9cb5d1d8cd7998ee560b45315f0caaa74639aa1b15779e42b4e67c2b6bbcb077438cdb48e7ab67a3d4570d107a23e3  pdx213-modem.dtsi
 549289fb49e229e88dae93c28ae17e5dacb825e32b9bd161be296a16e5d70b51c8b8da17bca92b2c36d9b35a621e93b34abb9717a29adf4001f1831839cf48b8  pdx213-audio.dtsi
 8049a8b82d556353956406ee0327be6f996d3433d60b94af6c4e54c889ff48dde0edecd95371b580ad0027e7cb007bc61af6c91a30203e95789b6852024e8f20  pdx213-aw882xx.dtsi
 "

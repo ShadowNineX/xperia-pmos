@@ -212,26 +212,54 @@ Flags: 0
                 pack.check_install(self.work)
             verified.assert_called_once()
 
+    @patch("subprocess.run")
+    @patch.object(flash, "getvar")
+    def test_verify_written_slot(self, getvar, run):
+        run.return_value.returncode = 0
+        getvar.side_effect = ["a", "no", "a", "no"]
+        flash.check_written_slot("test", "a")
+        run.assert_not_called()
+        getvar.side_effect = ["b", "yes", "b", "no"]
+        flash.check_written_slot("test", "b")
+        run.assert_called_once_with(["fastboot", "-s", "test", "set_active", "b"], timeout=15)
+        run.reset_mock()
+        getvar.side_effect = ["b"]
+        with self.assertRaisesRegex(ValueError, "slot changed"):
+            flash.check_written_slot("test", "a")
+        run.assert_not_called()
+        getvar.side_effect = ["a", "yes", "a", "yes"]
+        with self.assertRaisesRegex(ValueError, "bootable slot"):
+            flash.check_written_slot("test", "a")
+
+    @patch.object(flash, "check_written_slot")
     @patch("builtins.print")
     @patch.object(flash, "find_phone", return_value="test")
     @patch.object(flash, "check_install", return_value="test-uuid")
     @patch.object(flash, "check_phone", return_value="a")
     @patch.object(flash, "flash")
     @patch("subprocess.run")
-    def test_flash_modes(self, run, write, phone, check, find, _print):
+    def test_flash_modes(self, run, write, phone, check, find, _print, verify):
         flash.install(self.work)
         check.assert_called_once_with(self.work)
         find.assert_called_once()
         write.assert_not_called()
+        verify.assert_not_called()
         run.assert_not_called()
         expected = ["boot_a", "dtbo_a", "vbmeta_a"]
         flash.install(self.work, boot_only=True)
+        verify.assert_called_once_with("test", "a")
         self.assertEqual([call.args[1] for call in write.call_args_list], expected)
         run.assert_not_called()
         write.reset_mock()
         flash.install(self.work, erase_userdata=True)
         self.assertEqual([call.args[1] for call in write.call_args_list], ["userdata", *expected])
         self.assertEqual(run.call_args.args[0][0], "img2simg")
+        verify.reset_mock()
+        write.side_effect = ValueError("write failed")
+        with self.assertRaisesRegex(ValueError, "write failed"):
+            flash.install(self.work, boot_only=True)
+        verify.assert_not_called()
+        write.side_effect = None
         write.reset_mock()
         phone.side_effect = ["a", "b"]
         with self.assertRaisesRegex(ValueError, "slot changed"):

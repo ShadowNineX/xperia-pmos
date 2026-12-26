@@ -16,6 +16,9 @@ BOOT_LIMIT = 96 * 1024 * 1024
 FDT_MAGIC = b"\xd0\x0d\xfe\xed"
 COMMON_FILES = (
     "/usr/bin/pdx213-button",
+    "/usr/lib/systemd/user/graphical-session.target.wants/pdx213-button-default.service",
+    "/usr/libexec/pdx213-audio",
+    "/usr/lib/systemd/user/graphical-session.target.wants/pdx213-audio.service",
     "/usr/share/applications/pdx213-button.desktop",
     "/usr/libexec/pdx213-sensors",
     "/usr/libexec/pdx213-sensor-setup",
@@ -31,9 +34,16 @@ COMMON_FILES = (
     "/usr/share/alsa/ucm2/Sony/pdx213/Codec.conf",
     "/usr/share/alsa/ucm2/Sony/pdx213/Enhanced.conf",
     "/usr/share/plymouth/themes/pmos-spin/pmos-spin.script",
+    "/usr/share/plymouth/themes/pmos-spin/top.png",
+    "/usr/share/plymouth/themes/pmos-spin/left.png",
+    "/usr/share/plymouth/themes/pmos-spin/right.png",
+    "/usr/share/plymouth/themes/pmos-spin/error.png",
+    "/usr/share/plymouth/themes/pdx213/pdx213.plymouth",
+    "/usr/share/plymouth/themes/pdx213/pdx213.script",
     "/usr/bin/nfctool",
     "/usr/libexec/pdx213-firmware",
     "/usr/libexec/pdx213-modem",
+    "/usr/lib/systemd/system/rmtfs.service.d/20-pdx213-rmtfs.conf",
     "/usr/lib/systemd/system/multi-user.target.wants/pdx213-modem.service",
     "/usr/bin/ta-service",
     "/usr/lib/systemd/system/ta-service-pdx213.service",
@@ -41,9 +51,11 @@ COMMON_FILES = (
 )
 DEVELOPMENT_FILES = (
     "/usr/bin/pdx213-check",
+    "/usr/share/mkinitfs/hooks-cleanup/20-pdx213-display.sh",
     "/usr/libexec/pdx213-usb-serial",
-    "/usr/lib/systemd/system/pdx213-usb-serial.service",
-    "/usr/lib/systemd/system/usb-gadget.target.wants/pdx213-usb-serial.service",
+    "/usr/lib/systemd/system/usb-signaller-developer-mode.service.d/30-pdx213-console.conf",
+    "/usr/lib/systemd/system/usb-signaller-tethering-mode.service.d/30-pdx213-console.conf",
+    "/usr/lib/systemd/system/usb-signaller-mtp-mode.service.d/30-pdx213-console.conf",
     "/usr/lib/systemd/system/usb-signaller.service.d/30-pdx213-usb.conf",
     "/usr/lib/systemd/journald.conf.d/30-pdx213-journal.conf",
 )
