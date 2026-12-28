@@ -33,6 +33,7 @@ for tool in git python3 sha256sum simg2img debugfs e2fsck img2simg openssl kpart
 done
 archive=$(realpath -e "$1")
 build=$(realpath -m "$2")
+export PYTHONDONTWRITEBYTECODE=1
 if [[ "$build" == /mnt/[a-z]/* || "$build" == *" "* ]]; then
     echo "Choose a Linux build directory without spaces, e.g. ~/pdx213-build" >&2
     exit 2
@@ -47,7 +48,9 @@ source_digest() (
 sources=$(source_digest)
 
 if [[ ! -e "$build" ]]; then
-    mkdir -p "$build"
+    mkdir -p -m 700 "$build"
+    mkdir -m 700 "$build/tmp"
+    export TMPDIR="$build/tmp"
     git clone --depth 1 --branch 3.13.1 https://gitlab.nura.eco/nura/pmbootstrap.git "$build/pmb"
     git clone --depth 1 --branch v26.12 https://gitlab.nura.eco/nura/pmaports.git "$build/ports"
     # pmbootstrap reads channels.cfg from origin/main even on a release branch.
@@ -88,6 +91,7 @@ else
         exit 1
     fi
     echo "Resuming matching staged sources in $build."
+    export TMPDIR="$build/tmp"
 fi
 
 pmb() {

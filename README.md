@@ -73,7 +73,8 @@ sudo apt install git python3 openssl sudo kpartx e2fsprogs android-sdk-libsparse
 git clone https://github.com/ShadowNineX/xperia-pmos.git
 cd xperia-pmos
 zip="$HOME/Downloads/SW_binaries_for_Xperia_Android_13_4.19_v4a_lena.zip"
-build="$HOME/pdx213-release"
+work="$HOME/xperia-pmos-builds"
+build="$work/release"
 bash scripts/build.sh "$zip" "$build"
 ```
 
@@ -92,7 +93,7 @@ Use a **new** build directory after package edits or when switching profiles. Th
 For a **development** image with a USB login prompt and `pdx213-check`, use a separate directory and one extra flag. Keep the same `build` variable for the flash commands below.
 
 ```bash
-build="$HOME/pdx213-development"
+build="$work/development"
 bash scripts/build.sh "$zip" "$build" --development
 ```
 
@@ -102,11 +103,20 @@ bash scripts/build.sh "$zip" "$build" --development
 To reproduce the tested development variant on a confirmed AW882xx handset, start from a new path and use both flags.
 
 ```bash
-build="$HOME/pdx213-aw-development"
+build="$work/dev-aw"
 bash scripts/build.sh "$zip" "$build" --development --aw882xx
 ```
 
 For regular use on this hardware, omit `--development` and use a separate build directory. This keeps the amplifier and excludes test tools.
+
+Keep all builds under the same Linux directory (`$work` above). Use a new child directory for each revision, for example `build="$work/dev-aw-2"`. The build script puts temporary files in `$build/tmp`. Keep the checkout and original Sony ZIP outside the build tree. Before retiring a build, stop its chroots using the same account that built it. For a root build, prefix the command with `sudo` and add `--as-root` before `-c`.
+
+```bash
+"$build/pmb/pmbootstrap.py" -c "$build/pmbootstrap.cfg" \
+    -p "$build/ports" -w "$build/pmbootstrap" shutdown
+```
+
+Check for remaining mounts under that build with `findmnt -rn -o TARGET | grep -F "$build/"`. Keep the build if it is still mounted or contains the only copy of an image you need.
 
 ## Fastboot checks and experimental installation
 
@@ -141,7 +151,7 @@ The console works without Wi-Fi or DHCP. It cannot show bootloader logs or very 
 
 Run `python3 -m unittest discover -s tests -v` in Linux. The optional ALSA tests need `alsa-utils` and recent `alsa-ucm-conf` files. They use a virtual card and cannot prove that the phone makes sound.
 
-After unlocking Phosh, check `pdx213-check`, `systemctl --failed` and `pactl list short sinks`. The greeter can own the sound card until unlock. Test audio at low volume. Watch for modem restarts for at least 15 minutes before checking SIM registration. A Wi-Fi connection alone cannot establish modem stability.
+After unlocking Phosh, check `pdx213-check`, `systemctl --failed` and `pactl list short sinks`. The greeter can own the sound card until unlock. Test audio at low volume. Watch for modem restarts for at least 15 minutes before checking SIM registration. Compare uptime and `cat /proc/sys/kernel/random/boot_id` before and after a disconnect. If the boot ID changed, run `sudo pdx213-check` for the previous boot's recovery events. A Wi-Fi connection alone cannot establish modem stability.
 
 Kernel updates currently require a matched boot image. Do not mix builds or reflash userdata to perform a routine upgrade. AI agents working on the repo should read [docs/ai/README.md](docs/ai/README.md).
 
