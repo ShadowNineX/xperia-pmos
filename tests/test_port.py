@@ -125,6 +125,19 @@ class ImageTests(TemporaryFiles):
         with self.assertRaisesRegex(ValueError, "device tree"):
             check_images.check_boot(self.boot, self.root_id)
 
+    def test_rmtfs_requires_guarded_modem_window(self):
+        properties = ["0 fe900000 0 282000", "1", "f", "", ""]
+        with patch("subprocess.check_output") as read:
+            read.return_value = "\n".join(properties) + "\n"
+            pack.check_rmtfs(self.work / "combined.dtb")
+            for index, wrong in enumerate(["0 fe901000 0 280000", "0", "0", "missing", "missing"]):
+                with self.subTest(index=index):
+                    changed = properties.copy()
+                    changed[index] = wrong
+                    read.return_value = "\n".join(changed) + "\n"
+                    with self.assertRaisesRegex(ValueError, "RMTFS"):
+                        pack.check_rmtfs(self.work / "combined.dtb")
+
     def test_truncated_images(self):
         self.root.write_bytes(self.root.read_bytes()[:2048])
         with self.assertRaises(ValueError):

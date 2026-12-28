@@ -19,7 +19,9 @@ struct mmc_gpio { bool *uim2; bool uim2_lock; };
 struct mmc_host {
 	struct { struct mmc_gpio *handler_priv; int cd_irq; } slot;
 	int present;
+	bool detect;
 };
+#define delayed_work_pending(value) (*(value))
 #define mutex_lock(lock) do { assert(!*(lock)); *(lock) = true; } while (0)
 #define mutex_unlock(lock) do { assert(*(lock)); *(lock) = false; } while (0)
 #define mmc_gpio_get_cd(host) ((host)->present)
@@ -52,6 +54,13 @@ int main(void)
 		assert(!line);
 	}
 	host.present = 1;
+	host.detect = true; /* Another tray edge invalidated the last probe. */
+	line = true;
+	mmc_gpio_set_uim2(&host, true);
+	assert(!line);
+	host.detect = false;
+	mmc_gpio_set_uim2(&host, true);
+	assert(line);
 	host.slot.cd_irq = -1;
 	mmc_gpio_set_uim2(&host, true);
 	assert(!line && !ctx.uim2_lock);

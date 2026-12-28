@@ -48,6 +48,19 @@ def lena_cmdline(source: str, *, development: bool = False) -> str:
     return " ".join(fields)
 
 
+def check_rmtfs(tree: Path) -> None:
+    """Keep the modem's 0xfe901000 + 0x280000 window between two guard pages."""
+    node = "/reserved-memory/rmtfs@fe900000"
+    values = subprocess.check_output([
+        "fdtget", "-tx", "-d", "missing", tree,
+        node, "reg", node, "qcom,client-id", node, "qcom,vmid",
+        node, "no-map", node, "qcom,use-guard-pages",
+    ], text=True).splitlines()
+    # Boolean properties are empty when present. VMID 0xf is MSS_MSA.
+    if values != ["0 fe900000 0 282000", "1", "f", "", ""]:
+        raise ValueError("Unexpected Xperia RMTFS memory reservation or guard pages")
+
+
 def prepare_tree(folder: Path, tree: bytes) -> None:
     """Supply the label and external fixup required by Qualcomm's libufdt."""
     (folder / "base.dtb").write_bytes(tree)
@@ -75,6 +88,7 @@ def prepare_tree(folder: Path, tree: bytes) -> None:
     )
     if board.strip() != "1000b 0":
         raise ValueError("Overlay did not select the Xperia 10 III")
+    check_rmtfs(folder / "combined.dtb")
 
 
 def pack_images(folder: Path, tools: dict[str, str], payload: BootPayload, userdata: Path,
