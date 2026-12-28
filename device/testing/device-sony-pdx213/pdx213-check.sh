@@ -5,7 +5,13 @@
 echo "System"
 uname -r
 grep '^PRETTY_NAME=' /etc/os-release
-findmnt -no SOURCE,FSTYPE /
+findmnt -no SOURCE,FSTYPE,UUID /
+awk '/^P:(device-sony-pdx213|linux-sony-pdx213|ta-service-pdx213|firmware-sony-pdx213)$/ {
+	package = substr($0, 3)
+} /^V:/ && package {
+	print package, substr($0, 3)
+	package = ""
+}' /lib/apk/db/installed
 df -h / | tail -1
 printf 'Uptime in seconds: '
 cut -d. -f1 /proc/uptime
@@ -19,7 +25,29 @@ echo "Remote processors"
 for path in /sys/class/remoteproc/remoteproc*; do
 	[ -r "$path/name" ] || continue
 	printf '%s %s\n' "$(cat "$path/name")" "$(cat "$path/state")"
+	if [ -r "$path/recovery" ]; then
+		printf '  recovery %s\n' "$(cat "$path/recovery")"
+	fi
 done
+
+# Report only event categories. Raw logs may contain subscriber or device IDs.
+echo "Previous boot"
+if [ "$(id -u)" -eq 0 ]; then
+	journalctl -k -b -1 --no-pager -o short-monotonic 2>/dev/null |
+	awk '
+		/Task starvation: uim_2/ { print $1, $2, "modem UIM watchdog" }
+		/remoteproc.*recovering / { print $1, $2, "recovery started" }
+		/recovery: subdevices stopped/ { print $1, $2, "subdevices stopped" }
+		/recovery: requesting PAS shutdown/ { print $1, $2, "PAS shutdown requested" }
+		/recovery: PAS shutdown returned/ { print $1, $2, "PAS shutdown returned", $NF }
+		/recovery: unpreparing subdevices/ { print $1, $2, "subdevice cleanup" }
+		/recovery: requesting firmware/ { print $1, $2, "firmware requested" }
+		/recovery: restarting firmware/ { print $1, $2, "firmware restart" }
+		/Kernel panic/ { print $1, $2, "kernel panic" }
+	' | tail -15
+else
+	echo "Run sudo pdx213-check for previous boot events."
+fi
 
 echo "Firmware"
 board=/run/msm-firmware-loader/target/qcom/sm6350/sony/pdx213

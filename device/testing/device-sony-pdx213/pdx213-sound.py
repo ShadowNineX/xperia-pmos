@@ -24,8 +24,20 @@ def layouts(card):
     mic = "Mic2" if "Mic2" in active else "Mic1"
     for name, title, description in MODES:
         profile = f"HiFi ({mic}, {name})"
-        if profile in card["profiles"]:
+        if profile in card["profiles"] and card["profiles"][profile].get("available") != "no":
             yield profile, title, description
+
+
+def speaker_profiles(card, sink):
+    """Resolve each button against the current mic and active media output."""
+    modes = {title: profile for profile, title, _ in layouts(card)}
+    if len(modes) < 2:
+        raise RuntimeError("This device needs the AW882xx build and two playback paths.")
+    for name, title, _ in MODES:
+        if (sink == f"alsa_output.platform-sound.HiFi__{name}__sink"
+                and modes.get(title) == card["active_profile"]):
+            return modes
+    raise RuntimeError("Select the phone loudspeaker in Sound settings first.")
 
 
 def main():
@@ -60,26 +72,19 @@ def main():
             card = next((item for item in cards if item["name"] == CARD), None)
             if not card:
                 raise RuntimeError("The Xperia audio card is unavailable.")
-            modes = list(layouts(card))
-            if len(modes) < 2:
-                raise RuntimeError("This device needs the AW882xx build and two playback paths.")
-            if not pactl("get-default-sink").startswith("alsa_output.platform-sound.HiFi__Speaker"):
-                raise RuntimeError("Select the phone loudspeaker in Sound settings first.")
-            for profile, title, subtitle in modes:
-                if profile not in rows:
-                    row = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
-                    mark = Gtk.Image.new_from_icon_name("object-select-symbolic")
-                    row.add_suffix(mark)
-                    row.connect("activated", select, profile)
-                    rows[profile] = mark
-                    group.add(row)
-                rows[profile].set_visible(profile == card["active_profile"])
+            modes = speaker_profiles(card, pactl("get-default-sink"))
+            for title, (row, mark) in rows.items():
+                row.set_visible(title in modes)
+                mark.set_visible(modes.get(title) == card["active_profile"])
+            return modes
 
-        def select(row, profile):
+        def select(row, title):
             try:
-                refresh()
-                pactl("set-card-profile", CARD, profile)
-                refresh()
+                # The headset and microphone may have changed since activation.
+                profile = refresh().get(title)
+                if profile:
+                    pactl("set-card-profile", CARD, profile)
+                    refresh()
             except (subprocess.SubprocessError, OSError, ValueError, RuntimeError) as error:
                 show_error(error)
 
@@ -87,6 +92,14 @@ def main():
             message = str(error) if isinstance(error, RuntimeError) else "Could not switch audio."
             group.set_description(message + " Reopen Enhanced Sound to retry.")
             group.set_sensitive(False)
+
+        for _, title, subtitle in MODES:
+            row = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
+            mark = Gtk.Image.new_from_icon_name("object-select-symbolic")
+            row.add_suffix(mark)
+            row.connect("activated", select, title)
+            rows[title] = row, mark
+            group.add(row)
 
         try:
             refresh()
