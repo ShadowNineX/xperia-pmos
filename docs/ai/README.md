@@ -29,7 +29,7 @@ Keep `device/testing` aligned with the [Nura packaging rules](https://docs.nura.
 
 1. Edit tracked sources. If an APK input changed, refresh its SHA-512 entry in **source order**. Do not compute a new hash just to silence an unexplained download failure. For a firmware update verify the new Sony source, update the exact filename, ZIP digest and extracted file list, then regenerate the normalized archive and review the manifest. Bump affected package revisions when replacing a built package.
 2. Run `bash -n scripts/build.sh`, `sh -n device/testing/device-sony-pdx213/pdx213-firmware.sh` and `python3 -m unittest discover -s tests -v`. These tests run without proprietary files or USB.
-3. Build from the repository following the README. Keep all WSL work under one Linux directory. Give each revision a fresh subdirectory and put extra tools, logs and `TMPDIR` under the same parent. A reused directory contains a snapshot of old sources. Record the two Git revisions, package versions, selected DTB and any compiler warnings that may matter. Never commit generated APKs or an entire pmaports checkout.
+3. Build from the repository following the README. Keep all WSL work under one Linux directory. Give each revision a fresh subdirectory and put extra tools, logs and `TMPDIR` under the same parent. Check host and guest free space before starting. Retire superseded builds only with permission and after checking mounts and loops. Preserve the latest verified build, original downloads and shared caches. Record the two Git revisions, package versions, selected DTB and any compiler warnings that may matter. Never commit generated APKs or an entire pmaports checkout.
 4. For kernel changes, use the same pmbootstrap context as the build. With `build` set to the absolute build directory, run the following as its owner. Add `--as-root` before `-c` only if that build was created as root.
 
 ```bash
@@ -81,6 +81,28 @@ upower -i /org/freedesktop/UPower/devices/DisplayDevice
 - **Black screen**. Inspect `/run/pdx213-plymouth.log` and `/run/pdx213-display.log` locally on a development build. Verify `plymouth.splash=pdx213`, both themes, the GPU firmware, `hooks/10-pdx213-splash.sh` and `hooks-cleanup/30-pdx213-plymouth.sh` in the boot image. On r17 the fbcon off/on transition and dedicated tty2 produced a visible logo. Check for tty2 before the root switch and tty7 once Phosh is ready. A working renderer on tty1 previously logged successful redraws throughout a black screen. Confirm the physical display as well.
 - **Audio checks**. Unlock Phosh first. The greeter can hold the sound card. MultiMedia1 drives the WCD, MultiMedia2 captures, and MultiMedia3 drives the optional AW882xx. Check `systemctl --user status pdx213-audio` and sample `hw_ptr` twice while playing silence in each mode. A stalled stream can still say RUNNING. Use `/proc/asound/card0/pcm0p/sub0/status` for the earpiece and `pcm2p` for the bottom. The AW882xx switch reports zero for On. Keep the phone away from ears during low-volume checks. Do not record a microphone, place calls or access location without consent. Local CallAudio mode changes prove routing only. The kernel lacks a verified cellular voice PCM for q6voiced.
 - **Camera**. The first login selects `org.gnome.Snapshot.desktop` for an unused shortcut list. Check the shortcut separately from capture. The development image includes `media-ctl -p`, `v4l2-ctl --list-devices` and `cam -l`. Check the kernel log for a failed CCI probe first. One missing remote endpoint can block registration of the whole graph. Ask before capturing frames. Test each lens separately and keep personal images out of logs.
+
+### Distinguish a modem recovery from a phone restart
+
+On the development image compare boot IDs and uptime across a disconnect. Check both watchdog task names. The summary in `pdx213-check` only matches `uim_2`. Limit the output to event names and timestamps.
+
+```sh
+sudo journalctl -k -b -1 -o short-monotonic --no-pager |
+    awk '/Task starvation: uim(_2)?,/ {print $1, $2, "UIM watchdog"}
+         /recovery: PAS shutdown returned/ {print $1, $2, "PAS result", $NF}
+         /remote processor modem is now up/ {print $1, $2, "modem up"}'
+sudo cat /sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr /sys/class/rmtfs/qcom_rmtfs_mem1/size
+```
+
+The [Sony driver](https://github.com/sonyxperiadev/kernel-copyleft/blob/2c66e38b25a58ce864c755339730ca394c38121c/drivers/uio/msm_sharedmem/msm_sharedmem.c#L156-L178) leaves a page on each side. Expect a reservation starting at `0xfe900000` of size `0x282000`. The modem sees `0xfe901000` and `0x280000`. On kernel r15 those values were correct and a reset still followed a successful PAS shutdown and modem restart.
+
+Development images from Linux package r16 set `ramoops/max-reason` to 4. Check only the reason header of the newest matching `dmesg-ramoops-*` in `/sys/fs/pstore` or `/var/lib/systemd/pstore`. An Emergency or Shutdown record helps identify a Linux restart path. A missing record is inconclusive. Keep raw logs private. Release builds retain the kernel default.
+
+### Verify receiver timing separately from sound
+
+Select the standalone earpiece after unlocking. While a stream runs, inspect the RX controller under `/sys/kernel/debug/soundwire`. Identify the WCD9370 RX endpoint ending in `:4`. Check the active bank using its DP2 channel enable (`220` or `230`). On this phone the controller showed `0x63` at `0x1234` and `0x1274`. The codec should show `0x36` at `226` and `236` because it packs start and stop in the reverse order. Both sides then select slots 3–6.
+
+Linux package r16 corrected both codec banks from `0x0f` to `0x36`. The Settings test still produced no sound. Do not mark the earpiece, stereo or call audio as working from these registers or advancing PCM counters. Keep receiver gain unchanged during diagnosis. Check for transport errors under the RX controller separately from TX errors.
 
 ### Camera wiring
 

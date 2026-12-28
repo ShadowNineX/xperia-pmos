@@ -15,13 +15,13 @@ Checks describe tests on a real XQ-BT52 using the development image with AW882xx
 | [x] | Fastboot | Unlocked XQ-BT52 detected over USB. |
 | [x] | Fastboot transfers | Verified writes to userdata and the slot A boot set. |
 | [x] | Linux startup | A signed Lena boot set passed the Sony warning. The phone journal records Linux 7.4 and systemd. |
-| [ ] | Stability | A modem `uim_2` watchdog failure preceded reboots after 3–10 minutes without a SIM. The larger QRTR buffers did not prevent it. |
+| [ ] | Stability | With no SIM, the modem watchdog reported `uim` or `uim_2` starvation. Linux restarted even after the modem came back up. See [recovery checks](#verify-and-maintain). |
 | [x] | Phosh | Lock screen, unlock and Settings tested. |
 | [x] | Processor | Settings → About showed Qualcomm Snapdragon 690 (SM6350). All eight cores reported the model. |
-| [x] | Nura boot logo | Green logo seen during the r17 boot. Plymouth took tty2 at 3.7 seconds and handed off to Phosh. |
+| [x] | Nura boot logo | Green logo seen on device package r17 and again on fresh r19 installs before Phosh. |
 | [x] | Display and GPU | 1080×2520. Phoc logged Freedreno FD619, OpenGL ES 3.2 and Mesa 26.3.2. GPU execution counters increased. |
 | [ ] | Hardware video decoding | Test separately from desktop rendering. |
-| [x] | Touch and feedback | Unlock, typing and stronger vibration confirmed. The S6SY761 had intermittent I²C timeouts during one r16 startup. |
+| [x] | Touch and feedback | Unlock, typing and stronger vibration confirmed. Touch responded immediately after waking the screen. I²C timeouts still occur while the display is blank. |
 | [ ] | Side button | Camera shortcut confirmed on the phone. Remap and Unassigned passed in emulation. Verify a physical press. |
 | [x] | Internal UFS | The ext4 root mounted read-write and grew to 101.1 GiB. |
 | [ ] | microSD | Test mount, read and eject. |
@@ -32,15 +32,15 @@ Checks describe tests on a real XQ-BT52 using the development image with AW882xx
 | [ ] | USB file transfer | Selecting File Transfer in Settings exposed both MTP and serial on Windows. Verify an actual file transfer. |
 | [x] | Wi-Fi | Connected in Phosh. Reconnect after sleep still needs testing. |
 | [ ] | Bluetooth | Controller previously appeared. Verify pairing and playback. |
-| [x] | Modem detection | ModemManager saw the modem, reported the empty tray and exposed location capabilities. |
+| [x] | Modem detection | ModemManager detected the modem. QMI reported both slots empty. Board A enabled SIM 2 after checking the empty shared microSD tray. |
 | [ ] | SIM, data and SMS | No SIM available. Registration and network service untested. |
 | [x] | Call-mode switching | Local CallAudio mode selected the mono receiver and Mic1, then returned to the bottom speaker. |
 | [ ] | Mobile calls | No two-way modem voice test. The kernel still needs a working voice path. |
-| [ ] | Headphones and earpiece | Retest jack detection and receiver clarity at low volume. A previous earpiece test produced a pop. |
+| [ ] | Headphones and earpiece | Direct mono and stereo ALSA tests produced clicks or silence. The Settings test was barely audible on kernel r15 and silent on r16 despite corrected Class H timing. Jack detection is unverified. |
 | [ ] | Built-in and headset mics | Verify both captures and microphone selection. |
 | [x] | Amplifier identification | Sony's recovery kernel detected AW882xx at 0x34 on the test phone. The 0x35 probe failed. |
 | [x] | Mono loudspeaker | Bottom speaker heard on AW882xx. FS1958 remains unsupported. |
-| [ ] | Enhanced Sound | Both sample counters advanced in stereo, reversed stereo and dual mono after reopening the receiver. The listener still reported quiet output. Verify audible separation and volume. |
+| [ ] | Enhanced Sound | Both PCM counters advanced in stereo, reversed stereo and dual mono. Audible separation and usable receiver volume remain unverified. |
 | [x] | Rotation and light | Confirmed portrait and landscape after axis correction. Live lux and proximity readings returned. |
 | [ ] | Compass and GPS | Magnetometer and compass returned values. Heading accuracy and a satellite fix are unverified. |
 | [ ] | NFC | NXP controller enumerated as `nfc0` and powered on and off. A real tag still needs testing. |
@@ -149,9 +149,11 @@ The console works without Wi-Fi or DHCP. It cannot show bootloader logs or very 
 
 ## Verify and maintain
 
-Run `python3 -m unittest discover -s tests -v` in Linux. The optional ALSA tests need `alsa-utils` and recent `alsa-ucm-conf` files. They use a virtual card and cannot prove that the phone makes sound.
+Run `python3 -m unittest discover -s tests -v` in Linux. Install `device-tree-compiler` to exercise the development and release overlays. The optional ALSA tests need `alsa-utils` and recent `alsa-ucm-conf` files. They use a virtual card and cannot prove that the phone makes sound.
 
 After unlocking Phosh, check `pdx213-check`, `systemctl --failed` and `pactl list short sinks`. The greeter can own the sound card until unlock. Test audio at low volume. Watch for modem restarts for at least 15 minutes before checking SIM registration. Compare uptime and `cat /proc/sys/kernel/random/boot_id` before and after a disconnect. If the boot ID changed, run `sudo pdx213-check` for the previous boot's recovery events. A Wi-Fi connection alone cannot establish modem stability.
+
+With device package `2-r19`, kernel `7.4-r13` logged modem faults at 220 and 357 seconds on separate boots. The shared-tray change in r14 and the memory guards in r15 did not prevent resets at 536 and 452 seconds respectively. On r15 the modem restarted in under a second, then USB dropped and Linux returned with a new boot ID. The r16 audio test ended before a full stability run. Leave automatic modem recovery enabled.
 
 Kernel updates currently require a matched boot image. Do not mix builds or reflash userdata to perform a routine upgrade. AI agents working on the repo should read [docs/ai/README.md](docs/ai/README.md).
 
