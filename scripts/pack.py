@@ -61,7 +61,7 @@ def check_rmtfs(tree: Path) -> None:
         raise ValueError("Unexpected Xperia RMTFS memory reservation or guard pages")
 
 
-def prepare_tree(folder: Path, tree: bytes) -> None:
+def prepare_tree(folder: Path, tree: bytes, *, development: bool = False) -> None:
     """Supply the label and external fixup required by Qualcomm's libufdt."""
     (folder / "base.dtb").write_bytes(tree)
     source = Path(__file__).with_name("pdx213-board.dtso").resolve()
@@ -72,6 +72,10 @@ def prepare_tree(folder: Path, tree: bytes) -> None:
                    cwd=folder, check=True)
     subprocess.run(["fdtput", "-p", "-t", "s", "base.dtb", "/__symbols__", "pdx213_root", "/"],
                    cwd=folder, check=True)
+    if development:
+        # Include Linux emergency restarts and shutdowns in the existing ramoops area.
+        subprocess.run(["fdtput", "-t", "u", "base.dtb", "/reserved-memory/ramoops@ffc00000",
+                        "max-reason", "4"], cwd=folder, check=True)
     # Reject phandle collisions, missing fixups and overlays that fail to merge.
     subprocess.run(["dtc", "-q", "-I", "dtb", "-O", "null", "base.dtb"], cwd=folder, check=True)
     subprocess.run(["dtc", "-@", "-I", "dts", "-O", "dtb", "-o", "board.dtbo", source],
@@ -99,7 +103,7 @@ def pack_images(folder: Path, tools: dict[str, str], payload: BootPayload, userd
         tree = subprocess.check_output(["debugfs", "-R", f"cat {AMP_DTB}", userdata])
         if AMPLIFIER not in tree:
             raise ValueError("Missing AW882xx tree in userdata")
-    prepare_tree(folder, tree)
+    prepare_tree(folder, tree, development=development)
     (folder / "Image.gz-dtb").write_bytes(payload.kernel + (folder / "base.dtb").read_bytes())
     (folder / "initramfs").write_bytes(payload.ramdisk)
     subprocess.run([

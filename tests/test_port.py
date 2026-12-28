@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -137,6 +138,33 @@ class ImageTests(TemporaryFiles):
                     read.return_value = "\n".join(changed) + "\n"
                     with self.assertRaisesRegex(ValueError, "RMTFS"):
                         pack.check_rmtfs(self.work / "combined.dtb")
+
+    @unittest.skipUnless(shutil.which("dtc"), "device-tree-compiler required")
+    def test_only_development_records_linux_shutdowns(self):
+        source = b"""
+        /dts-v1/;
+        / {
+            reserved-memory {
+                ramoops@ffc00000 { compatible = "ramoops"; };
+                rmtfs@fe900000 {
+                    reg = <0 0xfe900000 0 0x282000>;
+                    no-map;
+                    qcom,client-id = <1>;
+                    qcom,vmid = <15>;
+                    qcom,use-guard-pages;
+                };
+            };
+        };
+        """
+        tree = subprocess.check_output(["dtc", "-q", "-I", "dts", "-O", "dtb"], input=source)
+        for development in (True, False):
+            with self.subTest(development=development):
+                pack.prepare_tree(self.work, tree, development=development)
+                reason = subprocess.check_output([
+                    "fdtget", "-tu", "-d", "absent", self.work / "combined.dtb",
+                    "/reserved-memory/ramoops@ffc00000", "max-reason",
+                ], text=True).strip()
+                self.assertEqual(reason, "4" if development else "absent")
 
     def test_truncated_images(self):
         self.root.write_bytes(self.root.read_bytes()[:2048])
