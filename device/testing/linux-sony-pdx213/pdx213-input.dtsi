@@ -22,6 +22,18 @@
 	};
 };
 
+&mdss_dsi0 {
+	lena_panel: panel@0 {
+	};
+};
+
+&i2c8 {
+	touchscreen@48 {
+		/* The controller stops answering when the panel powers down. */
+		panel = <&lena_panel>;
+	};
+};
+
 &i2c0 {
 	status = "okay";
 
