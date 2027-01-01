@@ -1,0 +1,123 @@
+net: ipa: keep power on while the modem boots
+
+Restarting the modem resets the phone within a second. The modem firmware
+accesses IPA while it boots, but ipa_uc_power() takes a proxy power
+reference for the first boot only. On any later boot runtime PM has turned
+the IPA clock off. No kernel message is logged.
+
+Hold a power reference from just before each modem boot until the modem
+reports that its IPA driver is ready. Also drop it once the modem is
+offline, which covers a failed start, or when the driver is removed.
+
+On XQ-BT52 a clean stop and start of the modem reset the phone with IPA in
+automatic runtime PM and did not with IPA forced on.
+
+--- a/drivers/net/ipa/ipa.h
++++ b/drivers/net/ipa/ipa.h
+@@ -6,6 +6,7 @@
+ #ifndef _IPA_H_
+ #define _IPA_H_
+ 
++#include <linux/atomic.h>
+ #include <linux/notifier.h>
+ #include <linux/types.h>
+ 
+@@ -39,6 +40,7 @@
+  * @interrupt:		IPA Interrupt information
+  * @uc_powered:		true if power is active by proxy for microcontroller
+  * @uc_loaded:		true after microcontroller has reported it's ready
++ * @boot_powered:	Non-zero if power is held while the modem boots
+  * @reg_virt:		Virtual address used for IPA register access
+  * @regs:		IPA register definitions
+  * @mem_addr:		DMA address of IPA-local memory space
+@@ -89,6 +91,7 @@
+ 	struct ipa_interrupt *interrupt;
+ 	bool uc_powered;
+ 	bool uc_loaded;
++	atomic_t boot_powered;
+ 
+ 	void __iomem *reg_virt;
+ 	const struct regs *regs;
+--- a/drivers/net/ipa/ipa_modem.c
++++ b/drivers/net/ipa/ipa_modem.c
+@@ -404,6 +404,33 @@
+ 	return 0;
+ }
+ 
++/* Keep IPA powered while the modem boots.  Its firmware accesses IPA before
++ * it can ask the AP for power, and an unclocked access resets the system.
++ * The microcontroller proxy reference only covers the first modem boot.
++ */
++static void ipa_modem_boot_power_get(struct ipa *ipa)
++{
++	struct device *dev = ipa->dev;
++	int ret;
++
++	if (atomic_xchg(&ipa->boot_powered, 1))
++		return;
++
++	ret = pm_runtime_get_sync(dev);
++	if (ret < 0) {
++		pm_runtime_put_noidle(dev);
++		atomic_set(&ipa->boot_powered, 0);
++		dev_err(dev, "error %d getting power for modem boot\n", ret);
++	}
++}
++
++/* Drop the modem boot power reference, if it is held */
++void ipa_modem_boot_power_put(struct ipa *ipa)
++{
++	if (atomic_xchg(&ipa->boot_powered, 0))
++		(void)pm_runtime_put_autosuspend(ipa->dev);
++}
++
+ /* Treat a "clean" modem stop the same as a crash */
+ static void ipa_modem_crashed(struct ipa *ipa)
+ {
+@@ -458,6 +485,7 @@
+ 	switch (action) {
+ 	case QCOM_SSR_BEFORE_POWERUP:
+ 		dev_info(dev, "received modem starting event\n");
++		ipa_modem_boot_power_get(ipa);
+ 		ipa_uc_power(ipa);
+ 		ipa_smp2p_notify_reset(ipa);
+ 		break;
+@@ -475,6 +503,8 @@
+ 
+ 	case QCOM_SSR_AFTER_SHUTDOWN:
+ 		dev_info(dev, "received modem offline event\n");
++		/* The modem may have failed before its IPA driver was ready */
++		ipa_modem_boot_power_put(ipa);
+ 		break;
+ 
+ 	default:
+@@ -509,6 +539,8 @@
+ 	if (ret)
+ 		dev_err(dev, "error %d unregistering notifier", ret);
+ 
++	ipa_modem_boot_power_put(ipa);
++
+ 	ipa->notifier = NULL;
+ 	memset(&ipa->nb, 0, sizeof(ipa->nb));
+ }
+--- a/drivers/net/ipa/ipa_modem.h
++++ b/drivers/net/ipa/ipa_modem.h
+@@ -22,4 +22,6 @@
+ int ipa_modem_config(struct ipa *ipa);
+ void ipa_modem_deconfig(struct ipa *ipa);
+ 
++void ipa_modem_boot_power_put(struct ipa *ipa);
++
+ #endif /* _IPA_MODEM_H_ */
+--- a/drivers/net/ipa/ipa_qmi.c
++++ b/drivers/net/ipa/ipa_qmi.c
+@@ -145,6 +145,9 @@
+ 	ret = ipa_modem_start(ipa);
+ 	if (ret)
+ 		dev_err(ipa->dev, "error %d starting modem\n", ret);
++
++	/* The modem can manage its own use of IPA power from here on */
++	ipa_modem_boot_power_put(ipa);
+ }
+ 
+ /* All QMI clients from the modem node are gone (modem shut down or crashed). */
