@@ -5,8 +5,13 @@ base=${1:-/run/msm-firmware-loader/hexagonrpc}
 dest=${2:-/run/pdx213-sensors}
 soc=${3:-/sys/devices/soc0}
 
-test -s "$base/sensors/sns_reg.conf"
 orientation="$base/sensors/registry/bmi26x_0_platform.orient"
+for file in "$base/sensors/sns_reg.conf" "$orientation"; do
+	if [ ! -s "$file" ]; then
+		echo "pdx213: missing or empty $file" >&2
+		exit 1
+	fi
+done
 # Sony groups several hardware stages under the same BMI26x orientation.
 # Select the matching configuration group without rewriting factory data.
 axes=$(grep -oE '[+-][xyz]' "$orientation" | head -n 3 | tr -d '\n')

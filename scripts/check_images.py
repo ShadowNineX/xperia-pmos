@@ -26,6 +26,8 @@ COMMON_FILES = (
     "/usr/libexec/pdx213-sensors",
     "/usr/libexec/pdx213-sensor-setup",
     "/usr/lib/systemd/system/hexagonrpcd-adsp-sensorspd.service.d/30-pdx213.conf",
+    "/usr/lib/systemd/system/pdx213-sensors-ready.service",
+    "/usr/libexec/pdx213-sensors-ready",
     "/usr/lib/systemd/system/iio-sensor-proxy.service.d/20-pdx213-sensors.conf",
     "/usr/share/mkinitfs/files/30-pdx213-gpu.files",
     "/usr/share/mkinitfs/hooks/10-pdx213-splash.sh",
