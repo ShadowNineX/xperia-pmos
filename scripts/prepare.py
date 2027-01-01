@@ -21,7 +21,10 @@ PACKAGE_NAMES = (
     "hexagonrpcd-sony-pdx213",
     "linux-sony-pdx213",
 )
-MODEM_PACKAGE = REPO / "modem/ta-service-pdx213"
+MODEM_PACKAGES = (
+    REPO / "modem/mlog-service-pdx213",
+    REPO / "modem/ta-service-pdx213",
+)
 IMAGE = "SW_binaries_for_Xperia_Android_13_4.19_v4a_lena.img"
 ZIP_SHA256 = "870e5ce0e3e8ca1d254d53c3a579b070f37647021729121f7479d5f0951e4529"
 FIRMWARE = "firmware-sony-pdx213-20261226"
@@ -90,7 +93,7 @@ def stage_packages(ports: Path, firmware: Path) -> None:
         raise ValueError("Extracted firmware does not match the pinned APKBUILD")
 
     # Check all destinations before copying. Don't replace a local port.
-    packages = [PACKAGES / name for name in PACKAGE_NAMES] + [MODEM_PACKAGE]
+    packages = [PACKAGES / name for name in PACKAGE_NAMES] + list(MODEM_PACKAGES)
     for package in packages:
         target = ports / package.relative_to(REPO)
         if target.exists() or target.is_symlink():

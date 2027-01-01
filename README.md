@@ -82,7 +82,7 @@ In WSL, set `zip` to `/mnt/c/Users/<Windows-user>/Downloads/SW_binaries_for_Xper
 
 The default **release** profile keeps Nura's regular USB modes and excludes the serial console and development tools. The profile name describes the image contents. This is still an experimental port.
 
-The script fetches pmbootstrap 3.13.1 and v26.12 pmaports, verifies the Sony ZIP and builds the device, firmware, kernel and [modem service](modem/ta-service-pdx213) packages. It creates a raw pmbootstrap pair under `export/`, then packs the Sony layout under **`images/`**. Only use the latter for flashing. Keep `boot.img`, `dtbo.img`, `vbmeta.img` and `sony-pdx213.img` together. The last file is a symlink. To save an independent copy use `cp -L "$build"/images/*.img /path/to/private-directory/`.
+The script fetches pmbootstrap 3.13.1 and v26.12 pmaports, verifies the Sony ZIP and builds the device, firmware, kernel and modem service ([log](modem/mlog-service-pdx213), [TA](modem/ta-service-pdx213)) packages. It creates a raw pmbootstrap pair under `export/`, then packs the Sony layout under **`images/`**. Only use the latter for flashing. Keep `boot.img`, `dtbo.img`, `vbmeta.img` and `sony-pdx213.img` together. The last file is a symlink. To save an independent copy use `cp -L "$build"/images/*.img /path/to/private-directory/`.
 
 The [four cameras](https://www.sony.co.uk/electronics/support/mobile-phones-tablets-mobile-phones/xperia-10-iii/specifications) each have one full-resolution RAW10 mode in this port. The build extracts the wide, ultrawide and front sensor settings locally from the verified Sony ZIP. The telephoto driver uses the Linux 3264×2448 table with the board’s 24 MHz clock. Autofocus and camera tuning are still experimental.
 

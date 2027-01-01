@@ -1,0 +1,38 @@
+pkgname=mlog-service-pdx213
+pkgver=1
+pkgrel=0
+pkgdesc="Sony Xperia 10 III modem log service"
+url="https://github.com/ShadowNineX/xperia-pmos"
+arch="aarch64"
+license="BSD-3-Clause"
+makedepends="linux-headers"
+subpackages="$pkgname-systemd"
+source="
+	mlog-service.c
+	mlog-service-pdx213.service
+	test-mlog.c
+"
+builddir="$srcdir"
+
+build() {
+	${CC:-cc} $CPPFLAGS $CFLAGS -Wall -Wextra $LDFLAGS -o mlog-service mlog-service.c
+}
+
+check() {
+	${CC:-cc} $CFLAGS -o test-mlog test-mlog.c
+	./test-mlog
+}
+
+package() {
+	install -Dm755 mlog-service -t "$pkgdir/usr/bin/"
+	local units="$pkgdir/usr/lib/systemd/system"
+	install -Dm644 mlog-service-pdx213.service -t "$units/"
+	mkdir -p "$units/multi-user.target.wants"
+	ln -s ../mlog-service-pdx213.service "$units/multi-user.target.wants/"
+}
+
+sha512sums="
+089f41d1ca47f29b13252642726006456c28d55a0864acf590e8ea9d8b19a5267e0a231d65ba19a7f497e37b8bf5966a38c59b1d2f55784637f7eda954c9f15a  mlog-service.c
+8cbfcdd5b05ea943f65ba2850cf805346b9e20cd6277c6518695fe39e5e83a4fe310210648ed7c0e366829e22364c27d27261a72bbd54f12ebeefbdfe939fb40  mlog-service-pdx213.service
+e0f59d3a1a37f0a7b35402a56e42653101992e5883ea40df5d8041f50b51bd3f64bd81a72aced5888943c66501d1d9693157ac3ac6f3d3372dbf334a8a30a9a8  test-mlog.c
+"

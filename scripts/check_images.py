@@ -11,7 +11,7 @@ import subprocess
 import uuid
 import zlib
 
-from prepare import MODEM_PACKAGE, PACKAGE_NAMES, PACKAGES
+from prepare import MODEM_PACKAGES, PACKAGE_NAMES, PACKAGES
 
 
 PAGE = 4096
@@ -50,6 +50,9 @@ COMMON_FILES = (
     "/usr/lib/firmware/qcom/sm6350/sony/pdx213/s5k4h7_front.bin",
     "/usr/lib/firmware/qcom/sm6350/sony/pdx213/s5k4h7_ultrawide.bin",
     "/usr/lib/systemd/system/rmtfs.service.d/20-pdx213-rmtfs.conf",
+    "/usr/bin/mlog-service",
+    "/usr/lib/systemd/system/mlog-service-pdx213.service",
+    "/usr/lib/systemd/system/multi-user.target.wants/mlog-service-pdx213.service",
     "/usr/bin/ta-service",
     "/usr/lib/systemd/system/ta-service-pdx213.service",
     "/usr/lib/systemd/system/multi-user.target.wants/ta-service-pdx213.service",
@@ -191,7 +194,7 @@ def check_profile(userdata: Path, profile: str) -> None:
 def port_versions() -> dict[str, str]:
     """Read the literal version fields without executing any packaging scripts."""
     versions = {}
-    packages = [PACKAGES / name for name in PACKAGE_NAMES] + [MODEM_PACKAGE]
+    packages = [PACKAGES / name for name in PACKAGE_NAMES] + list(MODEM_PACKAGES)
     for package in packages:
         recipe = (package / "APKBUILD").read_text()
         version = re.search(r"^pkgver=([\w.]+)$", recipe, re.MULTILINE)

@@ -396,7 +396,7 @@ class FirmwareTests(TemporaryFiles):
 
     def test_recipe_checksums(self):
         packages = [prepare.PACKAGES / name for name in prepare.PACKAGE_NAMES]
-        for package in [*packages, prepare.MODEM_PACKAGE]:
+        for package in [*packages, *prepare.MODEM_PACKAGES]:
             recipe = (package / "APKBUILD").read_text()
             for source in package.iterdir():
                 if source.name != "APKBUILD":
