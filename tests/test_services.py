@@ -106,6 +106,17 @@ echo 'Accelerometer sensor measurement: X=0.1 Y=0.4 Z=9.8'
                 self.assertTrue((configuration / "acm.usb0").samefile(gadget / "functions/acm.usb0"))
                 self.assertIn("start serial-getty@ttyGS0.service", (gadget / "calls").read_text())
 
+        initramfs = self.root / "g1/functions/ncm.usb0"
+        initramfs.mkdir(parents=True)
+        (initramfs / "ifname").write_text("usb0\n")
+        (self.root / "g1/UDC").write_text("a600000.usb")
+        # A failed flush must not keep the initramfs gadget bound.
+        self.stub("ip", 'echo "$*" >> ip-calls; exit 1')
+        run("prepare")
+        run("prepare")
+        self.assertEqual((self.root / "g1/UDC").read_text().strip(), "")
+        self.assertEqual((self.root / "ip-calls").read_text(), "addr flush dev usb0\n")
+
         (self.root / "opt-out").touch()
         run("usb-signaller-developer-mode")
         self.assertEqual(len((self.root / "usb-signaller-developer/calls").read_text().splitlines()), 2)

@@ -9,6 +9,12 @@ case "$1" in
 		# Otherwise the initramfs NCM gadget looks like the requested
 		# developer mode and usb-signaller never runs its mode service.
 		if [ -f g1/UDC ] && [ -n "$(cat g1/UDC)" ]; then
+			# Its interface outlives the gadget. Drop the address, or replies
+			# to the host leave through the dead link instead of the new one.
+			for name in g1/functions/*/ifname; do
+				[ -f "$name" ] || continue
+				ip addr flush dev "$(cat "$name")" || true
+			done
 			echo "" > g1/UDC
 		fi
 		exit 0
