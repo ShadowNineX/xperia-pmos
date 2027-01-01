@@ -42,7 +42,7 @@ fi
 # A retry must not silently build the copy staged before a local source edit.
 source_digest() (
     cd "$scripts/.."
-    sha256sum device/testing/*/* modem/ta-service-pdx213/* \
+    sha256sum device/testing/*/* modem/*/* \
         scripts/{prepare,camera_modes}.py scripts/build.sh | sha256sum
 )
 sources=$(source_digest)
@@ -107,7 +107,8 @@ if [[ ${PDX213_PREPARE_ONLY:-0} == 1 ]]; then
 fi
 
 pmb kconfig check --categories community linux-sony-pdx213
-pmb build --lax firmware-sony-pdx213 linux-sony-pdx213 ta-service-pdx213 \
+pmb build --lax firmware-sony-pdx213 linux-sony-pdx213 \
+    mlog-service-pdx213 ta-service-pdx213 \
     hexagonrpcd-sony-pdx213 device-sony-pdx213
 pmb install --single-partition --filesystem ext4 --no-sparse "${install_options[@]}"
 pmb export --no-install "$build/export"

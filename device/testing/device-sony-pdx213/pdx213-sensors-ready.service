@@ -1,0 +1,9 @@
+[Unit]
+Description=Restart the sensor proxy once the Xperia 10 III sensors answer
+After=hexagonrpcd-adsp-sensorspd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+ExecStart=/usr/libexec/pdx213-sensors-ready

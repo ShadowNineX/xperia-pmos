@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -359,6 +360,11 @@ class FirmwareTests(TemporaryFiles):
         orientation.write_text("invalid")
         result = subprocess.run(command, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
+        for missing in (orientation, config):
+            missing.unlink()
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f"missing or empty {missing}", result.stderr)
 
     def test_invalid_archive(self):
         archive = self.work / "wrong.zip"
@@ -394,9 +400,51 @@ class FirmwareTests(TemporaryFiles):
                     self.assertEqual(result.stderr, b"")
                     self.assertTrue((board / "modem_pr/mcfg/configs").samefile(configs))
 
+    def test_vendor_fallback(self):
+        helper = prepare.PACKAGES / "device-sony-pdx213/pdx213-firmware.sh"
+        mapper = self.work / "mapper"
+        mapper.mkdir()
+        (mapper / "vendor_a").touch()
+        (mapper / "vendor_a-cow").touch()
+        tools = self.work / "tools"
+        tools.mkdir()
+        mount = tools / "mount"
+        # Populate the mount point as the real vendor image would.
+        mount.write_text(
+            '#!/bin/sh\necho "$*" >> "$CALLS"\n[ -z "$FAIL" ] || exit 1\n'
+            'mkdir -p "$4/etc/sensors/config" "$4/etc/acdbdata"\n'
+            'echo stock > "$4/etc/sensors/sns_reg_config"\n'
+        )
+        mount.chmod(0o755)
+        for case in ("missing", "present", "failing"):
+            with self.subTest(case=case):
+                base = self.work / case
+                (base / "target").mkdir(parents=True)
+                config = base / "hexagonrpc/sensors/sns_reg.conf"
+                if case == "present":
+                    config.parent.mkdir(parents=True)
+                    config.write_text("active slot\n")
+                calls = self.work / f"{case}.calls"
+                calls.touch()
+                env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
+                       "CALLS": str(calls), "FAIL": "1" if case == "failing" else ""}
+                for _ in range(2):
+                    subprocess.run(["sh", helper, base, mapper], check=True, capture_output=True, env=env)
+                expected = f"-o ro,nodev,noexec,nosuid {mapper}/vendor_a {base}/mnt/vendor_a"
+                if case == "missing":
+                    self.assertEqual(calls.read_text().splitlines(), [expected])
+                    self.assertEqual(config.read_text(), "stock\n")
+                    self.assertTrue((base / "hexagonrpc/sensors/config").is_dir())
+                    self.assertTrue((base / "hexagonrpc/acdb").is_dir())
+                elif case == "present":
+                    self.assertEqual(calls.read_text(), "")
+                    self.assertEqual(config.read_text(), "active slot\n")
+                else:
+                    self.assertFalse(config.exists())
+
     def test_recipe_checksums(self):
         packages = [prepare.PACKAGES / name for name in prepare.PACKAGE_NAMES]
-        for package in [*packages, prepare.MODEM_PACKAGE]:
+        for package in [*packages, *prepare.MODEM_PACKAGES]:
             recipe = (package / "APKBUILD").read_text()
             for source in package.iterdir():
                 if source.name != "APKBUILD":

@@ -50,6 +50,29 @@ esac
         self.assertEqual((self.root / "requests").read_text().splitlines(),
                          ["3 1", "3 0", "4 1", "4 0"])
 
+    def test_sensor_proxy_restarts_after_the_first_reading(self):
+        self.stub("sleep", "exit 0")
+        self.stub("timeout", 'shift; exec "$@"')
+        self.stub("systemctl", 'echo "$*" >> calls')
+        self.stub("ssccli", """
+echo x >> attempts
+[ "$(wc -l < attempts)" -ge "$READY" ] || exit 0
+echo 'Accelerometer sensor measurement: X=0.1 Y=0.4 Z=9.8'
+""")
+        for ready, code, attempts, calls in (
+            (3, 0, 3, ["--no-block restart iio-sensor-proxy.service"]),
+            (9, 1, 4, []),
+        ):
+            with self.subTest(ready=ready):
+                for name in ("attempts", "calls"):
+                    (self.root / name).write_text("")
+                result = subprocess.run(["sh", DEVICE / "pdx213-sensors-ready.sh", "4"],
+                                        cwd=self.root, env={**self.env, "READY": str(ready)},
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, code)
+                self.assertEqual(len((self.root / "attempts").read_text().splitlines()), attempts)
+                self.assertEqual((self.root / "calls").read_text().splitlines(), calls)
+
     def test_composite_console_keeps_the_primary_function(self):
         self.stub("modprobe", 'test "$1" = usb_f_acm')
         self.stub("systemctl", 'echo "$*" >> calls')
@@ -82,6 +105,17 @@ esac
                 self.assertTrue((configuration / primary).samefile(function))
                 self.assertTrue((configuration / "acm.usb0").samefile(gadget / "functions/acm.usb0"))
                 self.assertIn("start serial-getty@ttyGS0.service", (gadget / "calls").read_text())
+
+        initramfs = self.root / "g1/functions/ncm.usb0"
+        initramfs.mkdir(parents=True)
+        (initramfs / "ifname").write_text("usb0\n")
+        (self.root / "g1/UDC").write_text("a600000.usb")
+        # A failed flush must not keep the initramfs gadget bound.
+        self.stub("ip", 'echo "$*" >> ip-calls; exit 1')
+        run("prepare")
+        run("prepare")
+        self.assertEqual((self.root / "g1/UDC").read_text().strip(), "")
+        self.assertEqual((self.root / "ip-calls").read_text(), "addr flush dev usb0\n")
 
         (self.root / "opt-out").touch()
         run("usb-signaller-developer-mode")

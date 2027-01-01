@@ -6,7 +6,7 @@ echo "System"
 uname -r
 grep '^PRETTY_NAME=' /etc/os-release
 findmnt -no SOURCE,FSTYPE,UUID /
-awk '/^P:(device-sony-pdx213|linux-sony-pdx213|ta-service-pdx213|firmware-sony-pdx213)$/ {
+awk '/^P:(device-sony-pdx213|linux-sony-pdx213|mlog-service-pdx213|ta-service-pdx213|firmware-sony-pdx213)$/ {
 	package = substr($0, 3)
 } /^V:/ && package {
 	print package, substr($0, 3)
@@ -15,7 +15,7 @@ awk '/^P:(device-sony-pdx213|linux-sony-pdx213|ta-service-pdx213|firmware-sony-p
 df -h / | tail -1
 printf 'Uptime in seconds: '
 cut -d. -f1 /proc/uptime
-for unit in msm-firmware-loader ta-service-pdx213 rmtfs tqftpserv msm-modem-uim-selection \
+for unit in msm-firmware-loader mlog-service-pdx213 ta-service-pdx213 rmtfs tqftpserv msm-modem-uim-selection \
 	ModemManager qbootctl hexagonrpcd-adsp-sensorspd iio-sensor-proxy upower; do
 	printf '%s ' "$unit"
 	systemctl is-active "$unit"

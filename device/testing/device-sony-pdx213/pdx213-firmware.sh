@@ -3,6 +3,7 @@
 # Only add links under the loader's tmpfs. Leave stock partitions untouched.
 set -eu
 base=${1:-/run/msm-firmware-loader}
+mapper=${2:-/dev/mapper}
 target="$base/target"
 board="$target/qcom/sm6350/sony/pdx213"
 
@@ -28,6 +29,25 @@ for partition in "$base"/mnt/modem "$base"/mnt/modem_[ab]; do
 			ln -s "$directory" "$board/modem_pr"
 		fi
 	done
+done
+
+# Each slot has its own partition table in super, but the generic loader maps
+# only the first. On slot B that leaves no vendor files for the sensor DSP.
+# Use the vendor partition it did map. Sensor settings describe the hardware.
+hexagon="$base/hexagonrpc"
+for device in "$mapper"/vendor_[ab]; do
+	[ -e "$device" ] && [ ! -e "$hexagon/sensors/sns_reg.conf" ] || continue
+	vendor="$base/mnt/${device##*/}"
+	if [ ! -d "$vendor/etc/sensors" ]; then
+		mkdir -p "$vendor"
+		mount -o ro,nodev,noexec,nosuid "$device" "$vendor" || continue
+	fi
+	[ -e "$vendor/etc/sensors/sns_reg_config" ] || continue
+	mkdir -p "$hexagon/sensors"
+	[ -e "$hexagon/acdb" ] || ln -s "$vendor/etc/acdbdata" "$hexagon/acdb"
+	[ -e "$hexagon/sensors/config" ] ||
+		ln -s "$vendor/etc/sensors/config" "$hexagon/sensors/config"
+	ln -s "$vendor/etc/sensors/sns_reg_config" "$hexagon/sensors/sns_reg.conf"
 done
 
 for name in adsp.mbn cdsp.mbn modem.mbn wlanmdsp.mbn modem_pr/mcfg/configs; do
