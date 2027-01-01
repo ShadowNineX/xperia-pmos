@@ -5,6 +5,10 @@ low once the panel loses power. Every read then times out for about a
 second, so the handler and the GPI DMA channel loop until the screen
 turns on again. Follow the panel named in the device tree. Mask the
 interrupt before it powers down and release any remaining contacts.
+Leave the controller alone across system sleep. Resuming it before the
+panel is back failed and left the interrupt disabled for good.
+Let the input device open while the panel is off. A display server that
+starts at that moment got an I/O error and had no touch until restarted.
 Boards without a "panel" property keep the existing behavior.
 
 --- a/drivers/input/touchscreen/Kconfig
@@ -36,7 +40,27 @@ Boards without a "panel" property keep the existing behavior.
  
  	u8 data[S6SY761_EVENT_SIZE * S6SY761_EVENT_COUNT];
  
-@@ -386,6 +389,43 @@
+@@ -258,8 +261,18 @@
+ static int s6sy761_input_open(struct input_dev *dev)
+ {
+ 	struct s6sy761_data *sdata = input_get_drvdata(dev);
++	int ret;
++
++	ret = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
++
++	/*
++	 * The panel may be off while the display server starts. Let it open
++	 * the device. The controller senses again once the panel is back.
++	 */
++	if (ret && sdata->follower.panel)
++		return 0;
+ 
+-	return i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
++	return ret;
+ }
+ 
+ static void s6sy761_input_close(struct input_dev *dev)
+@@ -386,6 +399,43 @@
  						sdata->regulators);
  }
  
@@ -80,7 +104,7 @@ Boards without a "panel" property keep the existing behavior.
  static int s6sy761_probe(struct i2c_client *client)
  {
  	struct s6sy761_data *sdata;
-@@ -460,6 +500,17 @@
+@@ -460,6 +510,17 @@
  	if (err)
  		return err;
  
@@ -98,3 +122,25 @@ Boards without a "panel" property keep the existing behavior.
  	pm_runtime_enable(&client->dev);
  
  	return 0;
+@@ -490,6 +551,10 @@
+ {
+ 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
+ 
++	/* The panel is off by now and has masked the interrupt. */
++	if (sdata->follower.panel)
++		return 0;
++
+ 	s6sy761_power_off(sdata);
+ 
+ 	return 0;
+@@ -500,6 +565,10 @@
+ 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
+ 	int err;
+ 
++	/* The controller cannot answer before the panel is back on. */
++	if (sdata->follower.panel)
++		return 0;
++
+ 	err = s6sy761_power_on(sdata);
+ 	if (err)
+ 		return err;
