@@ -1,6 +1,6 @@
 # Nura for the Sony Xperia 10 III
 
-> **Experimental.** The unlocked XQ-BT52 on baseband `62.2.A.0.533` boots Phosh from slot A. A modem watchdog fault with no SIM installed has been followed by unexpected restarts. Keep another phone for calls.
+> **Experimental.** The unlocked XQ-BT52 on baseband `62.2.A.0.533` boots Phosh. SIM registration and calls are untested. Keep another phone for calls.
 
 Build a [Nura v26.12](https://nura.eco/blog/2026/12/18/v26.12-release/) Phosh image for the **XQ-BT52** (`sony-pdx213`, Snapdragon 690 / SM6350). This is an independent port.
 
@@ -15,13 +15,13 @@ Checks describe tests on a real XQ-BT52 using the development image with AW882xx
 | [x] | Fastboot | Unlocked XQ-BT52 detected over USB. |
 | [x] | Fastboot transfers | Verified writes to userdata and the slot A boot set. |
 | [x] | Linux startup | A signed Lena boot set passed the Sony warning. The phone journal records Linux 7.4 and systemd. |
-| [ ] | Stability | With no SIM, the modem watchdog reported `uim` or `uim_2` starvation. Linux restarted even after the modem came back up. See [recovery checks](#verify-and-maintain). |
+| [ ] | Stability | With no SIM, device package r20 ran for 20 minutes on Wi-Fi without a modem fault or a Linux restart. Longer use and a SIM still need testing. See [recovery checks](#verify-and-maintain). |
 | [x] | Phosh | Lock screen, unlock and Settings tested. |
 | [x] | Processor | Settings → About showed Qualcomm Snapdragon 690 (SM6350). All eight cores reported the model. |
 | [x] | Nura boot logo | Green logo seen on device package r17 and again on fresh r19 installs before Phosh. |
 | [x] | Display and GPU | 1080×2520. Phoc logged Freedreno FD619, OpenGL ES 3.2 and Mesa 26.3.2. GPU execution counters increased. |
 | [ ] | Hardware video decoding | Test separately from desktop rendering. |
-| [x] | Touch and feedback | Unlock, typing and stronger vibration confirmed. Touch responded immediately after waking the screen. I²C timeouts still occur while the display is blank. |
+| [x] | Touch and feedback | Unlock, typing and stronger vibration confirmed. Touch responded immediately after waking the screen. Kernel r17 logged no I²C timeouts while the display was blank. |
 | [ ] | Side button | Camera shortcut confirmed on the phone. Remap and Unassigned passed in emulation. Verify a physical press. |
 | [x] | Internal UFS | The ext4 root mounted read-write and grew to 101.1 GiB. |
 | [ ] | microSD | Test mount, read and eject. |
@@ -153,7 +153,7 @@ Run `python3 -m unittest discover -s tests -v` in Linux. Install `device-tree-co
 
 After unlocking Phosh, check `pdx213-check`, `systemctl --failed` and `pactl list short sinks`. The greeter can own the sound card until unlock. Test audio at low volume. Watch for modem restarts for at least 15 minutes before checking SIM registration. Compare uptime and `cat /proc/sys/kernel/random/boot_id` before and after a disconnect. If the boot ID changed, run `sudo pdx213-check` for the previous boot's recovery events. A Wi-Fi connection alone cannot establish modem stability.
 
-With device package `2-r19`, kernel `7.4-r13` logged modem faults at 220 and 357 seconds on separate boots. The shared-tray change in r14 and the memory guards in r15 did not prevent resets at 536 and 452 seconds respectively. On r15 the modem restarted in under a second, then USB dropped and Linux returned with a new boot ID. The r16 audio test ended before a full stability run. Leave automatic modem recovery enabled.
+Up to device package `2-r19` the modem watchdog fired a few minutes after each start, and the modem restart then reset Linux. Package r20 answers the modem's log service, which its SIM tasks were waiting for. Kernel r17 keeps IPA powered during a modem restart. Keep both when testing other modem changes. Leave automatic modem recovery enabled.
 
 Kernel updates currently require a matched boot image. Do not mix builds or reflash userdata to perform a routine upgrade. AI agents working on the repo should read [docs/ai/README.md](docs/ai/README.md).
 
