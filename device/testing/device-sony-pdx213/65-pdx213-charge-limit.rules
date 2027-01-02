@@ -1,0 +1,3 @@
+# UPower finds its default limit by the DMI ID, which phones do not have. This
+# enables Settings > Power > Preserve Battery Health. There is no start limit.
+SUBSYSTEM=="power_supply", KERNEL=="qcom_qg", ENV{CHARGE_LIMIT}="_,80"
