@@ -1,0 +1,452 @@
+power: supply: qcom_qg: count charge to get the battery level
+
+The level was a straight line between the minimum and maximum voltage. It
+dropped by 7% during five minutes of browsing that used about 0.5%, and
+went up again at rest. Near empty it was far too high: 40% at 3.69 V, where
+this battery has about 10% left.
+
+Count the charge that flows in and out. Once the battery has rested for
+half an hour, let the level follow the open circuit voltage and the curve
+from the device tree, to remove the drift. Without a curve, fall back to the
+straight line. Corrections never raise the level while discharging or lower
+it while charging. Keep the level across reboots in the PMIC, in the same
+place as Sony's firmware.
+
+Add the discharge curves of the Xperia 10 III battery from Sony's released
+device tree. The resistance is an estimate from measurements on one phone.
+
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -3,9 +3,12 @@
+  * Copyright (c) 2024, Danila Tikhonov <danila@jiaxyga.com>
+  */
+ 
++#include <linux/devm-helpers.h>
+ #include <linux/iio/consumer.h>
+ #include <linux/init.h>
+ #include <linux/kernel.h>
++#include <linux/ktime.h>
++#include <linux/math64.h>
+ #include <linux/module.h>
+ #include <linux/nvmem-consumer.h>
+ #include <linux/of.h>
+@@ -13,6 +16,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
++#include <linux/workqueue.h>
+ 
+ /* BATT offsets */
+ #define QG_S2_NORMAL_AVG_V_DATA0_REG	0x80 /* 2-byte 0x80-0x81 */
+@@ -20,8 +24,25 @@
+ #define QG_LAST_ADC_V_DATA0_REG		0xc0 /* 2-byte 0xc0-0xc1 */
+ #define QG_LAST_ADC_I_DATA0_REG		0xc2 /* 2-byte 0xc2-0xc3 */
+ 
++#define QG_UPDATE_INTERVAL_MS		30000
++#define QG_SLEEP_GAP_MS			120000
++/* The voltage shows the level once the battery has been nearly idle for a while */
++#define QG_IDLE_CURRENT_UA		100000
++#define QG_IDLE_REST_MS			1800000
++/* How fast the level follows the voltage then, and when almost empty */
++#define QG_OCV_SETTLE_MS		3600000
++#define QG_OCV_SETTLE_LOW_MS		600000
++#define QG_OCV_LOW_PERCENT		4
++/* A stored level further off than this is from another battery or too old */
++#define QG_STORED_SOC_MAX_DIFF		15
++
++/* State of charge is kept in billionths */
++#define QG_SOC_FULL			1000000000LL
++#define QG_SOC_PERCENT			10000000LL
++
+ /* SRAM offsets */
+-#define QG_SDAM_OCV_OFFSET		0x4c /* 4-byte 0x4c-0x4f */
++#define QG_SDAM_VALID_OFFSET		0x46 /* 1-byte 0x46 */
++#define QG_SDAM_SOC_OFFSET		0x47 /* 1-byte 0x47 */
+ #define QG_SDAM_LEARNED_CAPACITY_OFFSET	0x68 /* 2-byte 0x68-0x69 */
+ 
+ struct qcom_qg_chip {
+@@ -35,6 +56,13 @@
+ 
+ 	struct power_supply *batt_psy;
+ 	struct power_supply_battery_info *batt_info;
++
++	struct delayed_work soc_work;
++	ktime_t last_update;
++	s64 idle_ms;
++	s64 soc;		/* estimate */
++	int capacity;		/* reported percentage, < 0 until known */
++	int ocv_uv;
+ };
+ 
+ static int qcom_qg_get_current(struct qcom_qg_chip *chip, u8 offset, int *val)
+@@ -78,41 +106,192 @@
+ 	return 0;
+ }
+ 
++static int qcom_qg_get_temp(struct qcom_qg_chip *chip, int *val)
++{
++	int ret = iio_read_channel_processed(chip->batt_therm_chan, val);
++
++	return ret < 0 ? ret : 0;
++}
++
++static int qcom_qg_get_average(struct qcom_qg_chip *chip, int *voltage, int *current_ua)
++{
++	int ret;
++
++	ret = qcom_qg_get_voltage(chip, QG_S2_NORMAL_AVG_V_DATA0_REG, voltage);
++	if (ret)
++		return ret;
++
++	ret = qcom_qg_get_current(chip, QG_S2_NORMAL_AVG_I_DATA0_REG, current_ua);
++	if (ret)
++		return ret;
++
++	/* The averaging window may still contain the reset value at boot. */
++	if (*voltage > 0 && *voltage <= 5000000)
++		return 0;
++
++	ret = qcom_qg_get_voltage(chip, QG_LAST_ADC_V_DATA0_REG, voltage);
++	if (ret)
++		return ret;
++
++	return qcom_qg_get_current(chip, QG_LAST_ADC_I_DATA0_REG, current_ua);
++}
++
++/* Like power_supply_batinfo_ocv2cap(), but finer than whole percents. */
++static s64 qcom_qg_ocv_to_soc(struct qcom_qg_chip *chip, int ocv, int temp)
++{
++	struct power_supply_battery_info *info = chip->batt_info;
++	const struct power_supply_battery_ocv_table *table;
++	int i, len;
++
++	table = power_supply_find_ocv2cap_table(info, temp, &len);
++	if (!table) {
++		/* No curve for this battery: assume a straight line. */
++		ocv = clamp(ocv, info->voltage_min_design_uv, info->voltage_max_design_uv);
++		return div_s64(QG_SOC_FULL * (ocv - info->voltage_min_design_uv),
++			       info->voltage_max_design_uv - info->voltage_min_design_uv);
++	}
++
++	if (ocv >= table[0].ocv)
++		return table[0].capacity * QG_SOC_PERCENT;
++
++	for (i = 1; i < len; i++) {
++		if (ocv < table[i].ocv)
++			continue;
++
++		return table[i].capacity * QG_SOC_PERCENT +
++		       div_s64(QG_SOC_PERCENT * (table[i - 1].capacity - table[i].capacity) *
++			       (ocv - table[i].ocv), table[i - 1].ocv - table[i].ocv);
++	}
++
++	return table[len - 1].capacity * QG_SOC_PERCENT;
++}
++
++static bool qcom_qg_is_full(struct qcom_qg_chip *chip)
++{
++	union power_supply_propval val;
++
++	return !power_supply_get_property_from_supplier(chip->batt_psy,
++							POWER_SUPPLY_PROP_STATUS, &val) &&
++	       val.intval == POWER_SUPPLY_STATUS_FULL;
++}
++
++/* The PMIC keeps these bytes across reboots. Sony's firmware uses them too. */
++static void qcom_qg_store_capacity(struct qcom_qg_chip *chip)
++{
++	u8 data[2] = { 1, chip->capacity };
++	int ret;
++
++	ret = nvmem_device_write(chip->sdam, QG_SDAM_VALID_OFFSET, sizeof(data), data);
++	if (ret < 0)
++		dev_warn_once(chip->dev, "Failed to store the battery level: %d\n", ret);
++}
++
++static void qcom_qg_init_soc(struct qcom_qg_chip *chip, s64 ocv_soc)
++{
++	u8 data[2];
++
++	chip->soc = ocv_soc;
++
++	if (nvmem_device_read(chip->sdam, QG_SDAM_VALID_OFFSET, sizeof(data), data) < 0 ||
++	    data[0] != 1 || data[1] > 100)
++		return;
++
++	if (abs(data[1] * QG_SOC_PERCENT - ocv_soc) <= QG_STORED_SOC_MAX_DIFF * QG_SOC_PERCENT)
++		chip->soc = data[1] * QG_SOC_PERCENT;
++}
++
+ /*
+- * Yes, this function simply calculates the capacity based on
+- * the current voltage. This will be rewritten in the future.
++ * Count the charge that went in or out since the last update. Counting drifts,
++ * so let the estimate follow the voltage once the battery has rested.
+  */
+-static int qcom_qg_get_capacity(struct qcom_qg_chip *chip, int *val)
++static int qcom_qg_update_soc(struct qcom_qg_chip *chip)
+ {
+-	int ret, voltage_now;
+-	int voltage_min = chip->batt_info->voltage_min_design_uv;
+-	int voltage_max = chip->batt_info->voltage_max_design_uv;
++	int resistance = max(chip->batt_info->factory_internal_resistance_uohm, 0);
++	int ret, voltage, current_ua, last_ua, temp, capacity;
++	ktime_t now = ktime_get_boottime();
++	s64 elapsed, ocv_soc;
+ 
+-	ret = qcom_qg_get_voltage(chip,
+-				QG_S2_NORMAL_AVG_V_DATA0_REG, &voltage_now);
+-	if (ret) {
+-		dev_err(chip->dev, "Failed to get current voltage: %d\n", ret);
++	ret = qcom_qg_get_average(chip, &voltage, &current_ua);
++	if (ret)
+ 		return ret;
+-	}
+ 
+-	/* The averaging window may still contain the reset value at boot. */
+-	if (voltage_now <= 0 || voltage_now > 5000000) {
+-		ret = qcom_qg_get_voltage(chip, QG_LAST_ADC_V_DATA0_REG, &voltage_now);
+-		if (ret)
+-			return ret;
++	ret = qcom_qg_get_temp(chip, &temp);
++	if (ret)
++		return ret;
++
++	chip->ocv_uv = voltage - div_s64((s64)current_ua * resistance, 1000000);
++	ocv_soc = qcom_qg_ocv_to_soc(chip, chip->ocv_uv, temp / 1000);
++
++	if (chip->capacity < 0) {
++		qcom_qg_init_soc(chip, ocv_soc);
++	} else {
++		elapsed = ktime_ms_delta(now, chip->last_update);
++
++		/* The average can still be from before a system sleep. */
++		if (elapsed > QG_SLEEP_GAP_MS &&
++		    !qcom_qg_get_current(chip, QG_LAST_ADC_I_DATA0_REG, &last_ua) &&
++		    abs(last_ua) < abs(current_ua))
++			current_ua = last_ua;
++
++		/* uA * ms to billionths of the full charge in uAh */
++		chip->soc += div_s64(div_s64(current_ua * elapsed * 10000, 36),
++				     chip->batt_info->charge_full_design_uah);
++
++		if (abs(current_ua) < QG_IDLE_CURRENT_UA)
++			chip->idle_ms += elapsed;
++		else
++			chip->idle_ms = 0;
++
++		if (chip->idle_ms > QG_IDLE_REST_MS)
++			chip->soc += div64_s64((ocv_soc - chip->soc) * elapsed,
++					       elapsed + QG_OCV_SETTLE_MS);
++		else if (ocv_soc < QG_OCV_LOW_PERCENT * QG_SOC_PERCENT &&
++			 ocv_soc < chip->soc)
++			/* Do not run out of charge before reaching zero. */
++			chip->soc += div64_s64((ocv_soc - chip->soc) * elapsed,
++					       elapsed + QG_OCV_SETTLE_LOW_MS);
+ 	}
++	chip->last_update = now;
+ 
+-	if (voltage_now <= voltage_min)
+-		*val = 0;
+-	else if (voltage_now >= voltage_max)
+-		*val = 100;
++	if (qcom_qg_is_full(chip))
++		chip->soc = QG_SOC_FULL;
++	chip->soc = clamp(chip->soc, 0, QG_SOC_FULL);
++
++	/* Only an empty battery may report zero, as that shuts the system down. */
++	if (voltage <= chip->batt_info->voltage_min_design_uv)
++		capacity = 0;
+ 	else
+-		*val = (((voltage_now - voltage_min) * 100) /
+-						(voltage_max - voltage_min));
++		capacity = max(div_s64(chip->soc + QG_SOC_PERCENT / 2, QG_SOC_PERCENT), 1);
++
++	/* Corrections must not raise the level while discharging, or lower it while charging. */
++	if (chip->capacity > 0 && capacity != 0 && chip->soc != QG_SOC_FULL &&
++	    ((capacity > chip->capacity && current_ua <= 0) ||
++	     (capacity < chip->capacity && current_ua > 0)))
++		return 0;
++
++	if (capacity != chip->capacity) {
++		WRITE_ONCE(chip->capacity, capacity);
++		qcom_qg_store_capacity(chip);
++		power_supply_changed(chip->batt_psy);
++	}
+ 
+ 	return 0;
+ }
+ 
++static void qcom_qg_soc_work(struct work_struct *work)
++{
++	struct qcom_qg_chip *chip = container_of(to_delayed_work(work),
++						 struct qcom_qg_chip, soc_work);
++	int ret;
++
++	ret = qcom_qg_update_soc(chip);
++	if (ret)
++		dev_err_ratelimited(chip->dev, "Failed to update the battery level: %d\n", ret);
++
++	queue_delayed_work(system_power_efficient_wq, &chip->soc_work,
++			   msecs_to_jiffies(QG_UPDATE_INTERVAL_MS));
++}
++
+ static enum power_supply_property qcom_qg_props[] = {
+ 	POWER_SUPPLY_PROP_STATUS,
+ 	POWER_SUPPLY_PROP_TECHNOLOGY,
+@@ -162,9 +341,9 @@
+ 			return ret;
+ 		break;
+ 	case POWER_SUPPLY_PROP_VOLTAGE_OCV:
+-		ret = nvmem_device_read(chip->sdam, QG_SDAM_OCV_OFFSET, 4, &val->intval);
+-		if (ret < 0)
+-			return ret;
++		if (READ_ONCE(chip->capacity) < 0)
++			return -ENODATA;
++		val->intval = chip->ocv_uv;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CURRENT_NOW:
+ 		ret = qcom_qg_get_current(chip,
+@@ -192,14 +371,13 @@
+ 		val->intval *= 1000; /* mAh to uAh */
+ 		break;
+ 	case POWER_SUPPLY_PROP_CAPACITY:
+-		ret = qcom_qg_get_capacity(chip, &val->intval);
+-		if (ret)
+-			return ret;
++		val->intval = READ_ONCE(chip->capacity);
++		if (val->intval < 0)
++			return -ENODATA;
+ 		break;
+ 	case POWER_SUPPLY_PROP_TEMP:
+-		ret = iio_read_channel_processed
+-					(chip->batt_therm_chan, &val->intval);
+-		if (ret < 0)
++		ret = qcom_qg_get_temp(chip, &val->intval);
++		if (ret)
+ 			return ret;
+ 		val->intval /= 100; /* 1/1000 °C (millidegC) to 1/10 °C */
+ 		break;
+@@ -230,6 +408,7 @@
+ 		return -ENOMEM;
+ 
+ 	chip->dev = &pdev->dev;
++	chip->capacity = -1;
+ 
+ 	/* Regmap */
+ 	chip->regmap = dev_get_regmap(chip->dev->parent, NULL);
+@@ -273,9 +452,34 @@
+ 
+ 	platform_set_drvdata(pdev, chip);
+ 
++	ret = devm_delayed_work_autocancel(chip->dev, &chip->soc_work, qcom_qg_soc_work);
++	if (ret)
++		return ret;
++	queue_delayed_work(system_power_efficient_wq, &chip->soc_work, 0);
++
++	return 0;
++}
++
++static int qcom_qg_suspend(struct device *dev)
++{
++	struct qcom_qg_chip *chip = dev_get_drvdata(dev);
++
++	cancel_delayed_work_sync(&chip->soc_work);
++
+ 	return 0;
+ }
+ 
++static int qcom_qg_resume(struct device *dev)
++{
++	struct qcom_qg_chip *chip = dev_get_drvdata(dev);
++
++	queue_delayed_work(system_power_efficient_wq, &chip->soc_work, 0);
++
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(qcom_qg_pm_ops, qcom_qg_suspend, qcom_qg_resume);
++
+ static const struct of_device_id qcom_qg_of_match[] = {
+ 	{ .compatible = "qcom,pm6150-qg", },
+ 	{ /* sentinel */ },
+@@ -286,6 +490,7 @@
+ 	.driver = {
+ 		.name = "qcom,qcom_qg",
+ 		.of_match_table = qcom_qg_of_match,
++		.pm = pm_sleep_ptr(&qcom_qg_pm_ops),
+ 	},
+ 	.probe = qcom_qg_probe,
+ };
+--- a/arch/arm64/boot/dts/qcom/sm6350-sony-xperia-lena-pdx213.dts
++++ b/arch/arm64/boot/dts/qcom/sm6350-sony-xperia-lena-pdx213.dts
+@@ -48,6 +48,69 @@
+ 		constant-charge-current-max-microamp = <1500000>;
+ 		voltage-max-design-microvolt = <4420000>;
+ 		voltage-min-design-microvolt = <3200000>;
++
++		/*
++		 * Discharge curves and load voltage drop of the TDK cell. The curves
++		 * are from Sony's qg-batterydata-pdx213-tdk-4420mv.dtsi.
++		 */
++		factory-internal-resistance-micro-ohms = <350000>;
++		ocv-capacity-celsius = <0 10 25 40>;
++		ocv-capacity-table-0 = <4400500 100>, <4370600 98>, <4342600 96>, <4316600 94>,
++				       <4292600 92>, <4268900 90>, <4244700 88>, <4220500 86>,
++				       <4196900 84>, <4173500 82>, <4150500 80>, <4127400 78>,
++				       <4104900 76>, <4085500 74>, <4068600 72>, <4049400 70>,
++				       <4023300 68>, <3995400 66>, <3972200 64>, <3951800 62>,
++				       <3932200 60>, <3912600 58>, <3894200 56>, <3877600 54>,
++				       <3862500 52>, <3848500 50>, <3835200 48>, <3823000 46>,
++				       <3812200 44>, <3802400 42>, <3795400 40>, <3790600 38>,
++				       <3786800 36>, <3783100 34>, <3779900 32>, <3776200 30>,
++				       <3772500 28>, <3768000 26>, <3760700 24>, <3750100 22>,
++				       <3738900 20>, <3727200 18>, <3713900 16>, <3698600 14>,
++				       <3685100 12>, <3675600 10>, <3671800 9>, <3668000 8>,
++				       <3663400 7>, <3655000 6>, <3635000 5>, <3591100 4>,
++				       <3520100 3>, <3412700 2>, <3253600 1>, <2957600 0>;
++		ocv-capacity-table-1 = <4399000 100>, <4372800 98>, <4347500 96>, <4323400 94>,
++				       <4300400 92>, <4277200 90>, <4253300 88>, <4229200 86>,
++				       <4205500 84>, <4182000 82>, <4159000 80>, <4136400 78>,
++				       <4114400 76>, <4093500 74>, <4073400 72>, <4053700 70>,
++				       <4034800 68>, <4015400 66>, <3993200 64>, <3968700 62>,
++				       <3945400 60>, <3923500 58>, <3903500 56>, <3886700 54>,
++				       <3872000 52>, <3858700 50>, <3846500 48>, <3835400 46>,
++				       <3825600 44>, <3816500 42>, <3807600 40>, <3798700 38>,
++				       <3790700 36>, <3784500 34>, <3779400 32>, <3775200 30>,
++				       <3772000 28>, <3768400 26>, <3763100 24>, <3756200 22>,
++				       <3747400 20>, <3735500 18>, <3721700 16>, <3706100 14>,
++				       <3690700 12>, <3682100 10>, <3679400 9>, <3675300 8>,
++				       <3669900 7>, <3661700 6>, <3639900 5>, <3592400 4>,
++				       <3525600 3>, <3432000 2>, <3286600 1>, <2951100 0>;
++		ocv-capacity-table-2 = <4396000 100>, <4370800 98>, <4346200 96>, <4322600 94>,
++				       <4299800 92>, <4276900 90>, <4253300 88>, <4229500 86>,
++				       <4206000 84>, <4182500 82>, <4159400 80>, <4136700 78>,
++				       <4114500 76>, <4093100 74>, <4072300 72>, <4052200 70>,
++				       <4032400 68>, <4013600 66>, <3996500 64>, <3980600 62>,
++				       <3961600 60>, <3936000 58>, <3910900 56>, <3892100 54>,
++				       <3876200 52>, <3862700 50>, <3851200 48>, <3841000 46>,
++				       <3831400 44>, <3822500 42>, <3814300 40>, <3806800 38>,
++				       <3799800 36>, <3793700 34>, <3788000 32>, <3781700 30>,
++				       <3774800 28>, <3767500 26>, <3759700 24>, <3751500 22>,
++				       <3742300 20>, <3732100 18>, <3719800 16>, <3705500 14>,
++				       <3692200 12>, <3687700 10>, <3685900 9>, <3683900 8>,
++				       <3681100 7>, <3673700 6>, <3649200 5>, <3598600 4>,
++				       <3533500 3>, <3444100 2>, <3315900 1>, <2955400 0>;
++		ocv-capacity-table-3 = <4390500 100>, <4365900 98>, <4342000 96>, <4318700 94>,
++				       <4296200 92>, <4273500 90>, <4250200 88>, <4226800 86>,
++				       <4203500 84>, <4180300 82>, <4157400 80>, <4134900 78>,
++				       <4112900 76>, <4091600 74>, <4070700 72>, <4050600 70>,
++				       <4031400 68>, <4013000 66>, <3995700 64>, <3979300 62>,
++				       <3960700 60>, <3936800 58>, <3913100 56>, <3894600 54>,
++				       <3878500 52>, <3865000 50>, <3853700 48>, <3843700 46>,
++				       <3834300 44>, <3825700 42>, <3817900 40>, <3810700 38>,
++				       <3803900 36>, <3797100 34>, <3790500 32>, <3782700 30>,
++				       <3773500 28>, <3763900 26>, <3754900 24>, <3745900 22>,
++				       <3736500 20>, <3726600 18>, <3714800 16>, <3701000 14>,
++				       <3688500 12>, <3685300 10>, <3684200 9>, <3682400 8>,
++				       <3680100 7>, <3674000 6>, <3646500 5>, <3598100 4>,
++				       <3534400 3>, <3447200 2>, <3323200 1>, <2960800 0>;
+ 	};
+ 
+ 	chosen {
