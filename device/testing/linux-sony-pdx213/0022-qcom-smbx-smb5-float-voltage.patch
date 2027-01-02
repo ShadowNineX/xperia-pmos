@@ -1,0 +1,26 @@
+power: supply: qcom_smbx: fix the float voltage on SMB5 chargers
+
+The float voltage register of SMB2 chargers counts 7.5 mV steps from
+3.4875 V. SMB5 chargers count 10 mV steps from 3.6 V, but the driver used
+the SMB2 formula for both. For the 4.42 V limit of the Xperia 10 III it
+wrote 125, which an SMB5 charger reads as 4.85 V. That overcharges the
+battery.
+
+The SMB5 range comes from smb5_pm8150b_params in Sony's released
+qpnp-smb5.c, which also covers PM7250B.
+
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -1110,7 +1110,11 @@
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Failed to init status change work\n");
+ 
+-	rc = (chip->batt_info->voltage_max_design_uv - 3487500) / 7500 + 1;
++	/* SMB2 counts 7.5 mV steps from 3.4875 V, SMB5 10 mV steps from 3.6 V. */
++	if (chip->gen == SMB5)
++		rc = (chip->batt_info->voltage_max_design_uv - 3600000) / 10000;
++	else
++		rc = (chip->batt_info->voltage_max_design_uv - 3487500) / 7500 + 1;
+ 	rc = regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
+ 				FLOAT_VOLTAGE_SETTING_MASK, rc);
+ 	if (rc < 0)
