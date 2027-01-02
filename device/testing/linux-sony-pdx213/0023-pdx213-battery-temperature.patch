@@ -1,0 +1,22 @@
+arm64: dts: qcom: sm6350-sony-pdx213: fix the battery temperature
+
+The lookup table is for a 100 kOhm pull-up, which is also what Sony's
+device tree uses. The sensor was read through the 30 kOhm pull-up, so a
+battery at 18 degrees Celsius was reported as -4.
+
+--- a/arch/arm64/boot/dts/qcom/sm6350-sony-xperia-lena-pdx213.dts
++++ b/arch/arm64/boot/dts/qcom/sm6350-sony-xperia-lena-pdx213.dts
+@@ -90,11 +90,11 @@
+ 		compatible = "generic-adc-thermal";
+ 		#thermal-sensor-cells = <0>;
+ 		#io-channel-cells = <0>;
+-		io-channels = <&pm7250b_adc ADC5_BAT_THERM_30K_PU>;
++		io-channels = <&pm7250b_adc ADC5_BAT_THERM_100K_PU>;
+ 		io-channel-names = "sensor-channel";
+ 		/*
+ 		 * Voltage to temperature table for 100kΩ (B=4250K) NTC with a
+-		 * 1.875V reference and 30kΩ pull-up.
++		 * 1.875V reference and 100kΩ pull-up.
+ 		 */
+ 		temperature-lookup-table = <
+ 			(-40000) 1840

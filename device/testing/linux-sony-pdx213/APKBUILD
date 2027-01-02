@@ -3,7 +3,7 @@ maintainer="terrace <terraceonhigh@gmail.com>"
 _flavor="sony-pdx213"
 pkgname=linux-$_flavor
 pkgver=7.4
-pkgrel=17
+pkgrel=18
 pkgdesc="Linux for the Sony Xperia 10 III"
 arch="aarch64"
 url="https://kernel.org"
@@ -37,6 +37,7 @@ source="
 	0015-pdx213-rmtfs-guard-pages.patch
 	0016-wcd937x-class-h-window.patch
 	0022-qcom-smbx-smb5-float-voltage.patch
+	0023-pdx213-battery-temperature.patch
 	pdx213-camera.c
 	pdx213-camera.dtsi
 	pdx213-input.dtsi
@@ -111,6 +112,7 @@ bffc7d0b2d1606bd42e202a3b4c00759d8b9045493fa074a25c527b48bbc5bb84493dd607d4a3f19
 a7bbf25874c977ef1b5e5a408cea5c299fcdb009ea7a26e07071c814ef8288efbb7b2d5e7ef1ca58a4e8b2ea7d26e3c04ffb412691a8db00784def6ff74b80f5  0015-pdx213-rmtfs-guard-pages.patch
 d7f6d32677247b510fe28e9a8802fada139ab71db567378cfdc880a9728ae954bd1df4e4632ad5bf235270bf45cdaf00768d17460368cd7dc24f2540a58ff461  0016-wcd937x-class-h-window.patch
 8855d34a5f3540c789f03d390de31d49c39fe10b2d34dc3035dd0752cd4e74903461b6773b0ce63fc460d7eef85dfb6ddc83940381b19c591db31f76c91b4058  0022-qcom-smbx-smb5-float-voltage.patch
+8d924bc09346ada4c22853058237a3ae1c1db06c194fdfeca4ede7fc63fca70879ffb52d052955ceb8b4c8eefedb5f038dba70eb98699b51ae943f218c90f41d  0023-pdx213-battery-temperature.patch
 4987b0debc5aea7538953f550412ede95081060103cd1a7fac055e5aa8f124e61ca59cabd6f0c077c153e4b66391c77a8f1624ad9c4943aa541cf0e42d3c1a4c  pdx213-camera.c
 fa19984a7531264dc620a22c408e9b1544018ca26879490244f374b852b41ae003bb8730c1c175d658d744a29a6b40cc5f56f0951388bf988d404baf81685f58  pdx213-camera.dtsi
 b39c416cb3f6fe5becab7fc461dddf19b079a1c7a159f7e2f026f57c6f534136e0981d180d5a0f870d538cff53f9d58791da1345e3ec8fab905df73718240408  pdx213-input.dtsi
