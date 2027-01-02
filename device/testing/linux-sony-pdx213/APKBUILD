@@ -3,7 +3,7 @@ maintainer="terrace <terraceonhigh@gmail.com>"
 _flavor="sony-pdx213"
 pkgname=linux-$_flavor
 pkgver=7.4
-pkgrel=20
+pkgrel=21
 pkgdesc="Linux for the Sony Xperia 10 III"
 arch="aarch64"
 url="https://kernel.org"
@@ -40,6 +40,7 @@ source="
 	0023-pdx213-battery-temperature.patch
 	0024-qcom-smbx-overvoltage-status.patch
 	0025-qcom-qg-battery-level.patch
+	0026-qcom-qg-charge-limit.patch
 	pdx213-camera.c
 	pdx213-camera.dtsi
 	pdx213-input.dtsi
@@ -117,6 +118,7 @@ d7f6d32677247b510fe28e9a8802fada139ab71db567378cfdc880a9728ae954bd1df4e4632ad5bf
 8d924bc09346ada4c22853058237a3ae1c1db06c194fdfeca4ede7fc63fca70879ffb52d052955ceb8b4c8eefedb5f038dba70eb98699b51ae943f218c90f41d  0023-pdx213-battery-temperature.patch
 8856bc4d64185e9d79857921cb31043e61bc2e02f6465014836061ac1fe2809151ad75510ac64a1835e7d27517576cb98c20775450110dddeebbd923eca643af  0024-qcom-smbx-overvoltage-status.patch
 712b72e50db1e6c39057c1d9868598181fe4810f35f4cf6dd39e677963ccfdfe823fba81cdab38b3f23a7fca524a17acbce473ec394a694184fde33afe67a916  0025-qcom-qg-battery-level.patch
+a36f95bd9d6b877f9021b00922b03f600d0cbba59b372bc939d3e7b275d1af78162458e4b01e00dae9a0d950bf9a700da5390d0b2beba5ae9a0df3f30158f716  0026-qcom-qg-charge-limit.patch
 4987b0debc5aea7538953f550412ede95081060103cd1a7fac055e5aa8f124e61ca59cabd6f0c077c153e4b66391c77a8f1624ad9c4943aa541cf0e42d3c1a4c  pdx213-camera.c
 fa19984a7531264dc620a22c408e9b1544018ca26879490244f374b852b41ae003bb8730c1c175d658d744a29a6b40cc5f56f0951388bf988d404baf81685f58  pdx213-camera.dtsi
 b39c416cb3f6fe5becab7fc461dddf19b079a1c7a159f7e2f026f57c6f534136e0981d180d5a0f870d538cff53f9d58791da1345e3ec8fab905df73718240408  pdx213-input.dtsi

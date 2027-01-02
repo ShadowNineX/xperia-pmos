@@ -1,0 +1,255 @@
+power: supply: qcom_qg, qcom_smbx: add a charge limit
+
+Let userspace stop charging at a percentage with
+charge_control_end_threshold, to make the battery last longer. Translate
+the percentage to a voltage with the battery's curve and lower the float
+voltage of the charger to it. The charger then keeps to the limit by
+itself, also during system sleep. It never goes above the battery's maximum.
+
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -277,6 +277,7 @@
+ 	POWER_SUPPLY_PROP_HEALTH,
+ 	POWER_SUPPLY_PROP_ONLINE,
+ 	POWER_SUPPLY_PROP_USB_TYPE,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+ };
+ 
+ static bool smb_is_charging(struct smb_chip *chip)
+@@ -656,6 +657,24 @@
+ 	return -EINVAL;
+ }
+ 
++static int smb_get_float_voltage(struct smb_chip *chip, int *val)
++{
++	unsigned int sel;
++	int rc;
++
++	rc = regmap_read(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG, &sel);
++	if (rc)
++		return rc;
++
++	sel &= FLOAT_VOLTAGE_SETTING_MASK;
++	if (chip->gen == SMB5)
++		*val = 3600000 + sel * 10000;
++	else
++		*val = 3487500 + sel * 7500;
++
++	return 0;
++}
++
+ static int smb_get_property(struct power_supply *psy,
+ 			     enum power_supply_property psp,
+ 			     union power_supply_propval *val)
+@@ -680,6 +699,8 @@
+ 		return smb_get_prop_usb_online(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_STATUS:
+ 		return smb_get_prop_status(chip, &val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		return smb_get_float_voltage(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_HEALTH:
+ 		return smb_get_prop_health(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_USB_TYPE:
+@@ -690,6 +711,24 @@
+ 	}
+ }
+ 
++static int smb_set_float_voltage(struct smb_chip *chip, int voltage_uv)
++{
++	int sel;
++
++	/* Lower than the battery allows is fine, higher never is. */
++	if (voltage_uv < 3600000 || voltage_uv > chip->batt_info->voltage_max_design_uv)
++		return -EINVAL;
++
++	/* SMB2 counts 7.5 mV steps from 3.4875 V, SMB5 10 mV steps from 3.6 V. */
++	if (chip->gen == SMB5)
++		sel = (voltage_uv - 3600000) / 10000;
++	else
++		sel = (voltage_uv - 3487500) / 7500 + 1;
++
++	return regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
++				  FLOAT_VOLTAGE_SETTING_MASK, sel);
++}
++
+ static int smb_set_property(struct power_supply *psy,
+ 			     enum power_supply_property psp,
+ 			     const union power_supply_propval *val)
+@@ -702,6 +741,8 @@
+ 					  USBIN_SUSPEND_BIT, !val->intval);
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+ 		return smb_set_current_limit(chip, val->intval);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		return smb_set_float_voltage(chip, val->intval);
+ 	default:
+ 		dev_err(chip->dev, "No setter for property: %d\n", psp);
+ 		return -EINVAL;
+@@ -714,6 +755,7 @@
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
+ 		return 1;
+ 	default:
+ 		return 0;
+@@ -1110,13 +1152,7 @@
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Failed to init status change work\n");
+ 
+-	/* SMB2 counts 7.5 mV steps from 3.4875 V, SMB5 10 mV steps from 3.6 V. */
+-	if (chip->gen == SMB5)
+-		rc = (chip->batt_info->voltage_max_design_uv - 3600000) / 10000;
+-	else
+-		rc = (chip->batt_info->voltage_max_design_uv - 3487500) / 7500 + 1;
+-	rc = regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
+-				FLOAT_VOLTAGE_SETTING_MASK, rc);
++	rc = smb_set_float_voltage(chip, chip->batt_info->voltage_max_design_uv);
+ 	if (rc < 0)
+ 		return dev_err_probe(chip->dev, rc, "Couldn't set vbat max\n");
+ 
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -33,6 +33,8 @@
+ #define QG_OCV_SETTLE_MS		3600000
+ #define QG_OCV_SETTLE_LOW_MS		600000
+ #define QG_OCV_LOW_PERCENT		4
++
++#define QG_CHARGE_LIMIT_MIN		50
+ /* A stored level further off than this is from another battery or too old */
+ #define QG_STORED_SOC_MAX_DIFF		15
+ 
+@@ -55,6 +57,7 @@
+ 	struct nvmem_device *sdam;
+ 
+ 	struct power_supply *batt_psy;
++	struct power_supply *charger;
+ 	struct power_supply_battery_info *batt_info;
+ 
+ 	struct delayed_work soc_work;
+@@ -63,6 +66,7 @@
+ 	s64 soc;		/* estimate */
+ 	int capacity;		/* reported percentage, < 0 until known */
+ 	int ocv_uv;
++	int charge_limit;	/* percent */
+ };
+ 
+ static int qcom_qg_get_current(struct qcom_qg_chip *chip, u8 offset, int *val)
+@@ -170,6 +174,10 @@
+ {
+ 	union power_supply_propval val;
+ 
++	/* With a limit set the charger is done well before that. */
++	if (chip->charge_limit < 100)
++		return false;
++
+ 	return !power_supply_get_property_from_supplier(chip->batt_psy,
+ 							POWER_SUPPLY_PROP_STATUS, &val) &&
+ 	       val.intval == POWER_SUPPLY_STATUS_FULL;
+@@ -278,6 +286,61 @@
+ 	return 0;
+ }
+ 
++/*
++ * Stop charging at a percentage by lowering the voltage the charger aims for.
++ * The charger then keeps to it by itself, also during system sleep.
++ */
++static int qcom_qg_set_charge_limit(struct qcom_qg_chip *chip, int percent)
++{
++	const struct power_supply_battery_ocv_table *table;
++	union power_supply_propval val;
++	int i, len, ret;
++
++	if (percent < QG_CHARGE_LIMIT_MIN || percent > 100)
++		return -EINVAL;
++
++	if (IS_ERR_OR_NULL(chip->charger))
++		return -ENODEV;
++
++	val.intval = chip->batt_info->voltage_max_design_uv;
++	if (percent < 100) {
++		table = power_supply_find_ocv2cap_table(chip->batt_info, 25, &len);
++		if (!table)
++			return -EOPNOTSUPP;
++
++		for (i = 1; i < len - 1 && table[i].capacity > percent; i++)
++			;
++		val.intval = table[i].ocv + (table[i - 1].ocv - table[i].ocv) *
++			     (percent - table[i].capacity) /
++			     (table[i - 1].capacity - table[i].capacity);
++	}
++
++	ret = power_supply_set_property(chip->charger,
++					POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, &val);
++	if (!ret)
++		chip->charge_limit = percent;
++
++	return ret;
++}
++
++static int qcom_qg_set_property(struct power_supply *psy,
++				enum power_supply_property psp,
++				const union power_supply_propval *val)
++{
++	struct qcom_qg_chip *chip = power_supply_get_drvdata(psy);
++
++	if (psp == POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD)
++		return qcom_qg_set_charge_limit(chip, val->intval);
++
++	return -EINVAL;
++}
++
++static int qcom_qg_property_is_writeable(struct power_supply *psy,
++					 enum power_supply_property psp)
++{
++	return psp == POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD;
++}
++
+ static void qcom_qg_soc_work(struct work_struct *work)
+ {
+ 	struct qcom_qg_chip *chip = container_of(to_delayed_work(work),
+@@ -306,6 +369,7 @@
+ 	POWER_SUPPLY_PROP_CHARGE_FULL,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_TEMP,
++	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
+ };
+ 
+ static int qcom_qg_get_property(struct power_supply *psy,
+@@ -381,6 +445,9 @@
+ 			return ret;
+ 		val->intval /= 100; /* 1/1000 °C (millidegC) to 1/10 °C */
+ 		break;
++	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
++		val->intval = chip->charge_limit;
++		break;
+ 	default:
+ 		dev_err(chip->dev, "invalid property: %d\n", psp);
+ 		return -EINVAL;
+@@ -394,6 +461,8 @@
+ 	.properties = qcom_qg_props,
+ 	.num_properties = ARRAY_SIZE(qcom_qg_props),
+ 	.get_property = qcom_qg_get_property,
++	.set_property = qcom_qg_set_property,
++	.property_is_writeable = qcom_qg_property_is_writeable,
+ 	.external_power_changed = power_supply_changed,
+ };
+ 
+@@ -409,6 +478,7 @@
+ 
+ 	chip->dev = &pdev->dev;
+ 	chip->capacity = -1;
++	chip->charge_limit = 100;
+ 
+ 	/* Regmap */
+ 	chip->regmap = dev_get_regmap(chip->dev->parent, NULL);
+@@ -450,6 +520,10 @@
+ 		return dev_err_probe(chip->dev, ret,
+ 				     "Failed to get battery info\n");
+ 
++	chip->charger = devm_power_supply_get_by_reference(chip->dev, "power-supplies");
++	if (PTR_ERR_OR_ZERO(chip->charger) == -EPROBE_DEFER)
++		return -EPROBE_DEFER;
++
+ 	platform_set_drvdata(pdev, chip);
+ 
+ 	ret = devm_delayed_work_autocancel(chip->dev, &chip->soc_work, qcom_qg_soc_work);

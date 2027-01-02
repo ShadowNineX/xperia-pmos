@@ -2,7 +2,7 @@ maintainer="terrace <terraceonhigh@gmail.com>"
 pkgname=device-sony-pdx213
 pkgdesc="Sony Xperia 10 III"
 pkgver=2
-pkgrel=19
+pkgrel=20
 url="https://nura.eco"
 license="MIT"
 arch="aarch64"
@@ -58,6 +58,7 @@ source="
 	pdx213-firmware.sh
 	20-pdx213-rmtfs.conf
 	20-pdx213.conf
+	65-pdx213-charge-limit.rules
 	75-pdx213-fastrpc.rules
 	20-pdx213-sensors.conf
 	pdx213-sensors.sh
@@ -95,6 +96,7 @@ package() {
 	install -Dm644 "$srcdir"/20-pdx213-rmtfs.conf -t "$units/rmtfs.service.d/"
 	install -Dm644 "$srcdir"/20-pdx213.conf \
 		-t "$pkgdir/usr/lib/systemd/system/msm-firmware-loader.service.d/"
+	install -Dm644 "$srcdir"/65-pdx213-charge-limit.rules -t "$pkgdir/usr/lib/udev/rules.d/"
 	install -Dm644 "$srcdir"/75-pdx213-fastrpc.rules -t "$pkgdir/usr/lib/udev/rules.d/"
 	install -Dm644 "$srcdir"/20-pdx213-sensors.conf \
 		-t "$pkgdir/usr/lib/systemd/system/iio-sensor-proxy.service.d/"
@@ -169,6 +171,7 @@ f18a1f5e4b740b86b0b3c45e26b4899a99eaa5499773b38b329b9bb38786ea6fc66d78902019fc56
 b57745e908571b5a55e6eabaa0029c1d4a6a63eff890ab5ce591235b3a30a18cf2ba560d56c4d480ecdc8b6d6df028acdf832d6f9155f61b535d12543978ce35  pdx213-firmware.sh
 c72030107af9c4982204364ccfbb57049a42f7800f3f9a3adf8834f0acecab680b1e939a09ab8bfc87202d6e217e9a5e8cb26319533207be1fce3f25abc9cae2  20-pdx213-rmtfs.conf
 fbd8b71ab2aaf17bd43735225a00bc94603147aa5a0873abda2142bf4299a70a2cc2d76bc2e468fe4f12055cc1c8d8e930cd4051b3a1a1fac04865a50453d78c  20-pdx213.conf
+3c3dae069d6e684d933ab6303b06b37638045a8667229209e72d98be67c948aaa50fd30fcf0796c76906ab57b63a5b674d8c2e26b94903bec45c66fed7d39355  65-pdx213-charge-limit.rules
 63df8b23017e37c50969c78dcfb96cdf2725e20bc5b160e8918844b3bbf2b6f9a164c15ba6d352e79dfe6832ef704ec4507433a4204b0c4ff4ea77d6aef629e4  75-pdx213-fastrpc.rules
 6d864e006c01d581fb10f345eb71b88641a2641a1453ae6d654bd0a3131530d6fbcdb6a3aaae9141e17e2917b79284e635e7143a21605bddf14ea8bc4027c662  20-pdx213-sensors.conf
 2e8e24b2ec2fbc2ea0ed05d884086b60e0099954072150a8f92aff9937aa3b87c7f0e89e6363fe2252fbeb01f9c118bd77e1e1509a0e49b508a5edc466534873  pdx213-sensors.sh
